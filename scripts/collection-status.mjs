@@ -1,3 +1,5 @@
+import { headlineId, httpUrl } from './headline-sources.mjs'
+
 // Additive metadata shared by collectors. Legacy dates and fields keep their meaning.
 export function collectionStatus({ attemptedAt, collectedAt = null, status, retained = 0 }) {
   return { schema_version: 1, attempted_at: attemptedAt, collected_at: collectedAt, status, retained_count: retained }
@@ -22,15 +24,31 @@ function titleKey(value) {
 
 export function reconcileHeadlines(previous, current) {
   const oldItems = previous.entities.filter((row) => row.type === 'noticia')
-  const news = [], seenUrls = new Set(), seenTitles = new Set(), counts = new Map()
+  const news = [], seenUrls = new Set(), seenTitles = new Set(), seenIds = new Set(), counts = new Map()
+  const byUrl = new Map(), byTitle = new Map()
+  for (const item of oldItems) {
+    const link = httpUrl(item.url)
+    const title = titleKey(item.title ?? item.name)
+    if (link && !byUrl.has(link)) byUrl.set(link, item)
+    if (title && !byTitle.has(title)) byTitle.set(title, item)
+  }
   const degraded = current.health.filter((row) => ['failed', 'partial'].includes(sourceStatus(row.status)))
   const affected = current.health.filter((row) => ['failed', 'partial', 'empty'].includes(sourceStatus(row.status)))
-  const choose = (item) => {
-    const title = titleKey(item.title ?? item.name)
-    if (!title || !item.url || seenUrls.has(item.url) || seenTitles.has(title)) return false
-    seenUrls.add(item.url); seenTitles.add(title); news.push(item); return true
+  const choose = (item, currentItem = false) => {
+    const rawTitle = item.title ?? item.name
+    const title = titleKey(rawTitle)
+    const link = httpUrl(item.url)
+    if (!title || !link || seenUrls.has(link) || seenTitles.has(title)) return false
+    let chosen = item
+    if (currentItem) {
+      const oldId = (byUrl.get(link) ?? byTitle.get(title))?.id
+      const id = [oldId, item.id].find((value) => value && !seenIds.has(value)) ?? headlineId(rawTitle, link)
+      chosen = { ...item, id }
+    }
+    if (chosen.id) seenIds.add(chosen.id)
+    seenUrls.add(link); seenTitles.add(title); news.push(chosen); return true
   }
-  for (const item of current.items) choose(item)
+  for (const item of current.items) choose(item, true)
   const fresh = news.length
   const searchFailures = new Set((current.audit.searches ?? []).filter((row) => row.error || row.rejected).map((row) => row.engine))
   const searchQueryFailed = searchFailures.size > 0

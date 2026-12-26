@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
 import { fetchPublic } from './public-fetch.mjs'
 import { scoreItem, decide } from './news-filter.mjs'
 import { reconcileHeadlines } from './collection-status.mjs'
-import { officialDomain, ploneHeadlines, readHeadlineFeed } from './headline-sources.mjs'
+import { headlineId, officialDomain, ploneHeadlines, readHeadlineFeed } from './headline-sources.mjs'
 
 const cfg = JSON.parse(readFileSync(new URL('./news-sources.json', import.meta.url)))
 const MAX_AGE_DAYS = 400, MIN_PER_CITY = 4, MAX_PER_CITY = 40
@@ -85,7 +85,6 @@ async function gatherFeeds(health) {
 }
 
 const normTitle = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 80)
-const idOf = (c) => 'news-' + Buffer.from(normTitle(c.title)).toString('base64url').slice(0, 28)
 
 export async function collectNews() {
   const now = new Date().toISOString(), health = [], searchLog = [], requested = new Set()
@@ -100,7 +99,7 @@ export async function collectNews() {
     const d = decide(s, { wide, city })
     if (!d.keep) { if (!wide) rejected.push({ title: c.title, source: c.source, date: c.published_at.slice(0, 10), score: Math.round(s.score * 10) / 10, reason: d.reason, url: c.link }); return }
     seen.set(key, true)
-    kept.push({ id: idOf(c), type: 'noticia', name: c.title, title: c.title, url: c.link, published_at: c.published_at, published_precision: c.published_precision, city: s.primary, cities: s.cities, temas: s.themes, score: Math.round(s.score * 10) / 10, tier: d.tier, verified: false, source: { name: c.source, url: c.feed_url ?? c.link, collected_at: now, via: c.via } })
+    kept.push({ id: headlineId(c.title, c.link), type: 'noticia', name: c.title, title: c.title, url: c.link, published_at: c.published_at, published_precision: c.published_precision, city: s.primary, cities: s.cities, temas: s.themes, score: Math.round(s.score * 10) / 10, tier: d.tier, verified: false, source: { name: c.source, url: c.feed_url ?? c.link, collected_at: now, via: c.via } })
   }
   // Round 1
   const annotate = (items) => {

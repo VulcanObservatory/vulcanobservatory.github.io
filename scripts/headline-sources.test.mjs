@@ -54,3 +54,11 @@ test('attribution requires actual matching host; Bing URL extraction never follo
   const rss = `<rss><channel><item><title>Reportagem</title><link>https://www.bing.com/news/link?url=${encodeURIComponent('https://regional.example.test/noticia/')}</link><pubDate>2026-12-13</pubDate></item></channel></rss>`
   assert.equal(readHeadlineFeed(rss, { engine: 'bing' }).items[0].link, 'https://regional.example.test/noticia/')
 })
+
+test('headline ids do not collide merely because titles have the same long opening phrase', async () => {
+  const { headlineId } = await import('./headline-sources.mjs')
+  const a = headlineId('Secretaria Municipal de Meio Ambiente anuncia ações nas nascentes', 'https://example.test/1')
+  const b = headlineId('Secretaria Municipal de Meio Ambiente anuncia ações nos parques', 'https://example.test/2')
+  assert.notEqual(a, b)
+  assert.equal(a, headlineId('Secretaria Municipal de Meio Ambiente anuncia ações nas nascentes', 'https://example.test/1?utm_medium=rss'))
+})

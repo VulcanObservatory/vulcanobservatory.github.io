@@ -18,7 +18,7 @@ test('no replacement does not restamp retained news or change the publication da
 })
 
 test('partial results retain the failed feed, with the fresh equivalent winning deduplication', () => {
-  const repeated = item('Edicao anterior', 'https://example.invalid/syndicate', now)
+  const repeated = { ...item('Edicao anterior', 'https://example.invalid/syndicate', now), id: 'news-example' }
   const distinct = item('Distinta', 'https://example.invalid/old')
   const out = reconcileHeadlines({ entities: [...prior.entities, distinct] }, result([repeated, repeated], [source]))
   assert.deepEqual(out.news, [repeated, distinct])
@@ -88,4 +88,13 @@ test('institutional outages retain the right INB source and do not treat lastmod
   assert.equal(r.metadata.retained_count, 1)
   assert.equal(institutionalDates('2026-03-14', 'updated').published_at, null)
   assert.equal(institutionalDates('2026-03-14', 'published').published_at, '2026-03-14')
+})
+
+test('known equivalent headlines keep their published id for the Jornal snapshot', () => {
+  const old = { ...item('Relatório anterior', 'https://example.invalid/doc?v=1'), id: 'news-legacy' }
+  const refreshed = { ...item('Relatório com título corrigido', 'https://example.invalid/doc?v=1&utm_source=news', now), id: 'news-new' }
+  const out = reconcileHeadlines({ entities: [old] }, result([refreshed]))
+  assert.equal(out.news.length, 1)
+  assert.equal(out.news[0].id, old.id)
+  assert.equal(out.news[0].source.collected_at, now)
 })

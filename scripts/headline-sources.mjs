@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { decodeEntities } from './lib.mjs'
 
 const entities = (text = '') => decodeEntities(text.replace(/&#(x[\da-f]+|\d+);/gi, (entity, digits) => {
@@ -97,4 +98,9 @@ export function officialDomain(value, domain) {
   if (!url) return false
   const host = new URL(url).hostname.replace(/^www\./, '').toLowerCase()
   return host === domain || host.endsWith(`.${domain}`)
+}
+
+export function headlineId(title, link) {
+  const normalized = title.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim()
+  return 'news-' + createHash('sha256').update(normalized + '\n' + (httpUrl(link) ?? '')).digest('hex').slice(0, 24)
 }
