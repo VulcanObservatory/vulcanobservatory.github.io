@@ -14,28 +14,29 @@ if [[ ${R2_DRY_RUN:-false} == true ]]; then aws_endpoint+=(--dryrun); else aws_e
 case "$mode" in
   repo)
     base="s3://${R2_BUCKET}/repo-sync/${GITHUB_REPOSITORY}"
-    aws s3 sync . "$base/files" --exclude '.git/*' --no-follow-symlinks "${aws_endpoint[@]}"
+    # Use the same immutable Git revision for upload and manifest. Worktree
+    # files may include local changes or generated output that is not in Git.
+    commit=$(git rev-parse --verify 'HEAD^{commit}')
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    mkdir "$work/files"
+    # Leave archive extraction times current, matching a fresh GitHub checkout
+    # for the AWS CLI's existing size/mtime comparison.
+    git archive --format=tar "$commit" | tar -xm -C "$work/files"
+    python3 "$(dirname "$0")/r2-manifest.py" "$commit" "$work/files" "$work/manifest.json"
+    aws s3 sync "$work/files/" "$base/files" --no-follow-symlinks "${aws_endpoint[@]}"
     if [[ ${R2_DRY_RUN:-false} != true ]]; then
-      manifest=$(mktemp /tmp/vulcan-r2-manifest-XXXXXX.json)
-      trap 'rm -f "$manifest"' EXIT
-      python3 - "$manifest" <<'PY'
-import json, os, subprocess, sys
+      python3 - "$work/manifest.json" <<'PYTIME'
 from datetime import datetime, timezone
-out = subprocess.check_output(['git', 'ls-tree', '-r', '-z', 'HEAD'])
-files = {}
-for record in out.split(b'\0'):
-    if not record:
-        continue
-    meta, path = record.split(b'\t', 1)
-    mode, kind, sha = meta.split()
-    if kind == b'blob' and mode != b'120000':
-        files[os.fsdecode(path)] = sha.decode('ascii')
-sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
-tree = subprocess.check_output(['git', 'rev-parse', 'HEAD^{tree}'], text=True).strip()
-with open(sys.argv[1], 'w', encoding='utf-8') as f:
-    json.dump({'tree': tree, 'commit': sha, 'files': files, 'pending': False, 'synced_at': datetime.now(timezone.utc).isoformat()}, f)
-PY
-      aws s3 cp "$manifest" "$base/_manifest.json" --content-type application/json "${aws_endpoint[@]}"
+import json
+from pathlib import Path
+import sys
+path = Path(sys.argv[1])
+manifest = json.loads(path.read_text(encoding='utf-8'))
+manifest['synced_at'] = datetime.now(timezone.utc).isoformat()
+path.write_text(json.dumps(manifest), encoding='utf-8')
+PYTIME
+      aws s3 cp "$work/manifest.json" "$base/_manifest.json" --content-type application/json "${aws_endpoint[@]}"
     fi
     ;;
   snapshot|edition)
