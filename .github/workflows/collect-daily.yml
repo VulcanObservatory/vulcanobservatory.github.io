@@ -16,10 +16,18 @@ jobs:
         run: node scripts/collect.mjs
       - name: Terras raras counts per municipality (spatial join on the fresh ANM polygons)
         run: |
+          if ! node -e 'const { sources } = require("./public/data/health.json"); process.exit(sources.some(s => s.id === "eg-maps" && s.status === "ok") ? 0 : 1)'; then
+            echo "EG-Maps unavailable in this run; preserving the previous spatial join and its dates."
+            exit 0
+          fi
           pip install shapely pyproj
           python3 scripts/terras-raras-municipios.py || echo "terras-raras-municipios failed, keeping previous file"
       - name: Validate and commit generated data
         env:
           VULCAN_COLLECTOR_WRITES: ${{ github.ref == 'refs/heads/main' && vars.VULCAN_COLLECTOR_WRITES }}
+          VULCAN_PAGES_DISPATCH_TOKEN: ${{ github.token }}
         run: |
-          bash scripts/commit-collection.sh 'data: daily collection' public/data
+          bash scripts/commit-collection.sh 'data: daily collection' \
+            public/data/{entities.json,news-audit.json,health.json} \
+            public/data/{eg-agents.json,eg-claims.geojson,eg-protected.geojson,eg-processos.json,eg-summary.json} \
+            public/data/{dam-board.json,terras-raras-municipios.json}

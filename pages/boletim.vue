@@ -37,10 +37,10 @@
         <div v-for="i in availableEditions(c)" :key="i.id" class="bl-ee">
             <span class="mono bl-ek">{{ (i.kind === 'weekly' ? L('Semanal', 'Weekly') : L('Mensal', 'Monthly')) }} · nº {{ i.number }} · {{ i.label }}</span>
             <span class="bl-eb">
-              <a v-if="i.file" class="btn line" :href="edUrl(c, i.file)" target="_blank" rel="noopener">PDF</a>
-              <a v-if="i.html" class="btn line" :href="edUrl(c, i.html)" target="_blank" rel="noopener">{{ L('Web', 'Web') }}</a>
-              <a v-if="i.data_json" class="btn line" :href="edUrl(c, i.data_json)" target="_blank" rel="noopener">JSON</a>
-              <a v-if="i.data_csv" class="btn line" :href="edUrl(c, i.data_csv)" download>CSV</a>
+              <a v-if="links(c, i).pdf" class="btn line" :href="links(c, i).pdf ?? undefined" target="_blank" rel="noopener">PDF</a>
+              <a v-if="links(c, i).html" class="btn line" :href="links(c, i).html ?? undefined" target="_blank" rel="noopener">{{ L('Web', 'Web') }}</a>
+              <a v-if="links(c, i).json" class="btn line" :href="links(c, i).json ?? undefined" target="_blank" rel="noopener">JSON</a>
+              <a v-if="links(c, i).csv" class="btn line" :href="links(c, i).csv ?? undefined" :download="links(c, i).externalPdf ? undefined : ''" target="_blank" rel="noopener">CSV</a>
             </span>
         </div>
         <NuxtLink class="mono bl-src" :to="'/municipio/' + c.slug + '#mp-jornal'">{{ L('Arquivo de edições de', 'Edition archive of') }} {{ cityLabel(c.name) }}</NuxtLink>
@@ -105,6 +105,7 @@
   </main>
 </template>
 <script setup lang="ts">
+import { journalEditionLinks } from '~/utils/journalEditionLinks.mjs'
 import { MUN_SLUGS } from '~/content/municipios'
 import { DEMANDS12, DEMANDS_SRC } from '~/content/demands'
 import { cityLabel } from '~/composables/useCityLabel'
@@ -172,7 +173,7 @@ async function loadCityEditions() {
 }
 const edLatest = (c: EdCity, k: string) => c.issues.filter((i) => i.kind === k && i.file).sort((a, b) => b.end.localeCompare(a.end))[0]
 const availableEditions = (c: EdCity) => [edLatest(c, 'weekly'), edLatest(c, 'monthly')].filter((i): i is Ed => !!i)
-const edUrl = (c: EdCity, f: string) => `${base}jornal/cidades/${c.slug}/${f}`
+const links = (c: EdCity, edition: Ed) => journalEditionLinks(base, edition, c.slug)
 // Merged PDF: one download with the latest edition (weekly/monthly, follows the period toggle) of each chosen city.
 const merging = ref(false)
 const mergeMsg = ref('')
@@ -188,7 +189,9 @@ async function mergePdf() {
     const skipped: string[] = []
     for (const { c, i } of mergeItems.value) {
       try {
-        const r = await fetch(edUrl(c, i.file))
+        const url = links(c, i).pdf
+        if (!url) { skipped.push(cityLabel(c.name)); continue }
+        const r = await fetch(url)
         if (!r.ok) { skipped.push(cityLabel(c.name)); continue }
         const src = await PDFDocument.load(await r.arrayBuffer(), { ignoreEncryption: true })
         for (const p of await out.copyPages(src, src.getPageIndices())) out.addPage(p)

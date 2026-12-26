@@ -44,13 +44,20 @@ export async function collectEg() {
   return { agents, claims, protectedAreas, summary, processos }
 }
 
+// Keep the compact table, map layers and summary on the same collection run.
+export function writeEgData(result, out = 'public/data') {
+  mkdirSync(out, { recursive: true })
+  for (const [file, data] of Object.entries({
+    'eg-agents.json': result.agents,
+    'eg-claims.geojson': result.claims,
+    'eg-protected.geojson': result.protectedAreas,
+    'eg-processos.json': result.processos,
+    'eg-summary.json': result.summary,
+  })) writeFileSync(`${out}/${file}`, JSON.stringify(data))
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const r = await collectEg()
-  mkdirSync('public/data', { recursive: true })
-  writeFileSync('public/data/eg-agents.json', JSON.stringify(r.agents))
-  writeFileSync('public/data/eg-claims.geojson', JSON.stringify(r.claims))
-  writeFileSync('public/data/eg-protected.geojson', JSON.stringify(r.protectedAreas))
-  writeFileSync('public/data/eg-processos.json', JSON.stringify(r.processos))
-  writeFileSync('public/data/eg-summary.json', JSON.stringify(r.summary))
-  console.log(r.summary)
+  const result = await collectEg()
+  writeEgData(result)
+  console.log(result.summary)
 }
