@@ -19,6 +19,6 @@ jobs:
           python3 scripts/terras-raras-municipios.py || echo "terras-raras-municipios failed, keeping previous file"
       - name: Validate and commit generated data
         env:
-          VULCAN_COLLECTOR_WRITES: ${{ vars.VULCAN_COLLECTOR_WRITES }}
+          VULCAN_COLLECTOR_WRITES: ${{ github.ref == 'refs/heads/main' && vars.VULCAN_COLLECTOR_WRITES }}
         run: |
           bash scripts/commit-collection.sh 'data: daily collection' public/data

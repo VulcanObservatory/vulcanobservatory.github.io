@@ -19,11 +19,11 @@ jobs:
         run: node scripts/jornal/snapshot.mjs
       - name: Validate and commit generated data
         env:
-          VULCAN_COLLECTOR_WRITES: ${{ vars.VULCAN_COLLECTOR_WRITES }}
+          VULCAN_COLLECTOR_WRITES: ${{ github.ref == 'refs/heads/main' && vars.VULCAN_COLLECTOR_WRITES }}
         run: |
           bash scripts/commit-collection.sh 'jornal: snapshot e diff diário' jornal
       - name: Cópia no R2
-        if: ${{ vars.VULCAN_R2_WRITES == 'enabled' && vars.VULCAN_COLLECTOR_WRITES == 'enabled' }}
+        if: ${{ github.ref == 'refs/heads/main' && vars.VULCAN_R2_WRITES == 'enabled' && vars.VULCAN_COLLECTOR_WRITES == 'enabled' }}
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}

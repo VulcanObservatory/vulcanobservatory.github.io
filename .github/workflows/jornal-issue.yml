@@ -41,15 +41,15 @@ jobs:
         run: node scripts/jornal/city-issue.mjs --kind "${{ steps.p.outputs.kind }}" --end "${{ steps.p.outputs.end }}" --publish public/jornal
         env: { CHROME_BIN: google-chrome }
       - uses: actions/upload-artifact@v4
-        if: ${{ vars.VULCAN_COLLECTOR_WRITES == 'enabled' }}
+        if: ${{ github.ref == 'refs/heads/main' && vars.VULCAN_COLLECTOR_WRITES == 'enabled' }}
         with: { name: jornal-pdf, path: jornal/out/*.pdf }
       - name: Validate and commit generated data
         env:
-          VULCAN_COLLECTOR_WRITES: ${{ vars.VULCAN_COLLECTOR_WRITES }}
+          VULCAN_COLLECTOR_WRITES: ${{ github.ref == 'refs/heads/main' && vars.VULCAN_COLLECTOR_WRITES }}
         run: |
           bash scripts/commit-collection.sh 'jornal: atualizar edição' jornal/snapshots jornal/diffs jornal/series.json jornal/state*.json jornal/CHANGELOG.md jornal/issues public/jornal
       - name: Publicar no R2
-        if: ${{ vars.VULCAN_R2_WRITES == 'enabled' && vars.VULCAN_COLLECTOR_WRITES == 'enabled' }}
+        if: ${{ github.ref == 'refs/heads/main' && vars.VULCAN_R2_WRITES == 'enabled' && vars.VULCAN_COLLECTOR_WRITES == 'enabled' }}
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}

@@ -16,10 +16,10 @@ jobs:
         run: node scripts/collect-municipios.mjs
       - name: Validate and commit generated data
         env:
-          VULCAN_COLLECTOR_WRITES: ${{ vars.VULCAN_COLLECTOR_WRITES }}
+          VULCAN_COLLECTOR_WRITES: ${{ github.ref == 'refs/heads/main' && vars.VULCAN_COLLECTOR_WRITES }}
         run: |
           bash scripts/commit-collection.sh 'data: municipios collection' public/data/municipios
       # Same data into the database (Worker -> Supabase). Auth is the Actions OIDC token, no stored secret.
       - name: Push to Vulcan API
-        if: ${{ vars.VULCAN_MUNICIPAL_INGEST == 'enabled' && vars.VULCAN_COLLECTOR_WRITES == 'enabled' }}
+        if: ${{ github.ref == 'refs/heads/main' && vars.VULCAN_MUNICIPAL_INGEST == 'enabled' && vars.VULCAN_COLLECTOR_WRITES == 'enabled' }}
         run: node scripts/push-municipios.mjs

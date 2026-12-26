@@ -22,13 +22,13 @@ concurrency:
 
 jobs:
   validate:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run != true && vars.VULCAN_R2_WRITES != 'enabled' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run != true && (vars.VULCAN_R2_WRITES != 'enabled' || github.ref != 'refs/heads/main') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: bash scripts/test-r2-upload.sh
   sync:
-    if: ${{ vars.VULCAN_R2_WRITES == 'enabled' || inputs.dry_run == true }}
+    if: ${{ (vars.VULCAN_R2_WRITES == 'enabled' && github.ref == 'refs/heads/main') || inputs.dry_run == true }}
     runs-on: ubuntu-latest
     env:
       AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}

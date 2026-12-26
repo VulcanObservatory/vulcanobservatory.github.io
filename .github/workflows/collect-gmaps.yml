@@ -22,6 +22,6 @@ jobs:
         run: node scripts/collect-gmaps.mjs
       - name: Validate and commit generated data
         env:
-          VULCAN_COLLECTOR_WRITES: ${{ vars.VULCAN_COLLECTOR_WRITES }}
+          VULCAN_COLLECTOR_WRITES: ${{ github.ref == 'refs/heads/main' && vars.VULCAN_COLLECTOR_WRITES }}
         run: |
           bash scripts/commit-collection.sh 'data: google maps candidates' public/data/gmaps-candidates.json
