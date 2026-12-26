@@ -1,6 +1,10 @@
 // Collects public data for the Explorar dashboard into public/data/explorar/*.json.
 // Every source is written only if it passes a guard; a failing source keeps its last good file and the run exits non-zero.
 import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+
+const fetchDataset = promisify(execFile)
 
 const OUT = 'public/data/explorar'
 mkdirSync(OUT, { recursive: true })
@@ -38,12 +42,15 @@ async function run(name, fn) {
 }
 
 await run('populacao', async () => {
-  const url = `https://apisidra.ibge.gov.br/values/t/4714/n6/${CITIES.map((c) => c[1]).join(',')}/v/93/p/2022?formato=json`
-  const rows = (await get(url, 'json')).slice(1)
+  const codes = CITIES.map((city) => city[1]).join(',')
+  const url = `https://servicodados.ibge.gov.br/api/v3/agregados/4714/periodos/2022/variaveis/93?localidades=${encodeURIComponent(`N6[${codes}]`)}`
+  const table = await get(url, 'json')
+  if (String(table?.[0]?.id) !== '93') throw new Error('populacao: unexpected IBGE variable')
+  const rows = new Map(table[0].resultados[0].series.map((row) => [Number(row.localidade.id), row.serie['2022']]))
   const items = CITIES.map(([name, code]) => {
-    const r = rows.find((x) => +x.D1C === code)
-    if (!r || !/^\d+$/.test(r.V)) throw new Error(`populacao: no value for ${name}`)
-    return { city: name, ibge: code, population: +r.V }
+    const value = rows.get(code)
+    if (!/^\d+$/.test(value ?? '')) throw new Error(`populacao: no value for ${name}`)
+    return { city: name, ibge: code, population: Number(value) }
   })
   save('populacao', { source: 'IBGE, Censo Demográfico 2022 (SIDRA tabela 4714)', source_url: 'https://sidra.ibge.gov.br/tabela/4714', period: '2022', items }, CITIES.length)
 })
@@ -66,7 +73,10 @@ await run('reservatorios', async () => {
 })
 
 await run('unidades', async () => {
-  const csv = await get('https://dados.mma.gov.br/dataset/44b6dc8a-dc82-4a84-8d95-1b0da7c85dac/resource/bab6d474-d38d-457c-9092-755f23ebdc76/download/cnuc_2026_03_atualizado.csv', 'latin1')
+  const url = 'https://dados.mma.gov.br/dataset/44b6dc8a-dc82-4a84-8d95-1b0da7c85dac/resource/bab6d474-d38d-457c-9092-755f23ebdc76/download/cnuc_2026_03_atualizado.csv'
+  // Keep HTTPS verification on and retry only transient errors. The MMA CSV is several megabytes.
+  const { stdout } = await fetchDataset('curl', ['--fail', '--silent', '--show-error', '--location', '--proto', '=https', '--proto-redir', '=https', '--connect-timeout', '15', '--max-time', '65', '--retry', '2', '--retry-max-time', '180', url], { encoding: 'buffer', maxBuffer: 12 * 1024 * 1024, timeout: 185_000 })
+  const csv = new TextDecoder('latin1').decode(stdout)
   const rows = []; let cur = [], f = '', q = false
   for (let i = 0; i < csv.length; i++) { const ch = csv[i]
     if (q) { if (ch === '"') { if (csv[i + 1] === '"') { f += '"'; i++ } else q = false } else f += ch }
@@ -81,7 +91,7 @@ await run('unidades', async () => {
   const names = CITIES.map(([n, , uf]) => `${norm(n)} (${uf})`)
   const items = rows.slice(1).filter((r) => r[cols.muni] && names.some((n) => norm(r[cols.muni]).split(' - ').map((x) => x.trim()).includes(n)))
     .map((r) => ({ name: r[cols.name], sphere: r[cols.esfera], category: r[cols.cat], uf: r[cols.uf], year: +r[cols.year] || null, act: r[cols.ato], municipalities: r[cols.muni] }))
-  save('unidades', { source: 'MMA, Cadastro Nacional de Unidades de Conservação (CNUC), atualização de março de 2026 (CC-BY)', source_url: 'https://dados.mma.gov.br/dataset/cnuc', note: 'Lista por município. Não inclui polígonos.', items }, 1)
+  save('unidades', { source: 'MMA, Cadastro Nacional de Unidades de Conservação (CNUC), atualização de março de 2026 (CC-BY)', source_url: 'https://dados.mma.gov.br/dataset/unidadesdeconservacao', note: 'Lista por município. Não inclui polígonos.', items }, 1)
 })
 
 await run('clima', async () => {
