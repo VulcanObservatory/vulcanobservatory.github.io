@@ -22,4 +22,4 @@ jobs:
           VULCAN_COLLECTOR_WRITES: ${{ github.ref == 'refs/heads/main' && vars.VULCAN_COLLECTOR_WRITES }}
           VULCAN_PAGES_DISPATCH_TOKEN: ${{ github.token }}
         run: |
-          bash scripts/commit-collection.sh 'data: headlines (filtered by city and topic)' public/data
+          bash scripts/commit-collection.sh 'data: headlines (filtered by city and topic)' public/data/{entities.json,health.json,news-audit.json}

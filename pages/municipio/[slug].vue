@@ -60,7 +60,7 @@
             <img :src="f.src" :alt="locale === 'en' ? f.en : f.pt" loading="lazy" decoding="async" />
             <figcaption class="mono mp-src">{{ locale === 'en' ? f.en : f.pt }} {{ B.geopark.paper.author }} ({{ B.geopark.paper.year }}), {{ t('p.') }} {{ f.page }}. <a :href="B.geopark.paper.license_url" target="_blank" rel="noopener">{{ B.geopark.paper.license }}</a></figcaption>
           </figure>
-          <p class="mono mp-src">{{ t('Fonte') }}: {{ B.geopark.paper.author }}, {{ B.geopark.paper.year }}. <a :href="B.geopark.paper.url" target="_blank" rel="noopener">{{ B.geopark.paper.title }}</a>. {{ B.geopark.paper.journal }}. doi:{{ B.geopark.paper.doi }} · <a :href="B.geopark.paper.license_url" target="_blank" rel="noopener">{{ B.geopark.paper.license }}</a> · {{ t('traduzido e resumido do inglês') }} · {{ t('coletado em') }} {{ d(B.geopark.fetched_at) }}</p>
+          <p class="mono mp-src">{{ t('Fonte') }}: {{ B.geopark.paper.author }}, {{ B.geopark.paper.year }}. <a :href="B.geopark.paper.url" target="_blank" rel="noopener">{{ B.geopark.paper.title }}</a>. {{ B.geopark.paper.journal }}. doi:{{ B.geopark.paper.doi }} · <a :href="B.geopark.paper.license_url" target="_blank" rel="noopener">{{ B.geopark.paper.license }}</a> · {{ t('traduzido e resumido do inglês') }}</p>
         </template>
         <p v-if="B.wikidata?.website" class="mono mp-src">{{ t('Site da prefeitura') }}: <a :href="B.wikidata.website" target="_blank" rel="noopener">{{ B.wikidata.website }}</a> (Wikidata)</p>
         <ContributeBtn kind="noticia" :city="cityKey" :note="'Dado sobre ' + doc.name" :text="t('Sugerir correção')" sm />
@@ -74,7 +74,7 @@
           <li v-for="i in B.news.items" :key="i.url"><a :href="i.url" target="_blank" rel="noopener">{{ i.title }}</a><span class="mono mut">{{ i.source }} · {{ i.collected ? t('coletado em') + ' ' : '' }}{{ d(i.date) }}</span></li>
         </VoGlassList>
         <p v-else class="mut" role="status">{{ t('Nenhuma manchete relevante encontrada nesta coleta.') }}</p>
-        <p class="mono mp-src">{{ t('Fonte') }}: Google News, Bing News {{ t('e feeds das prefeituras') }} · {{ t('coletado em') }} {{ d(B.news?.fetched_at) }}</p>
+        <p class="mono mp-src">{{ t('Fonte') }}: Google News, Bing News {{ t('e feeds das prefeituras') }} · {{ L('bloco montado em', 'section assembled on') }} {{ d(B.news?.collection?.generated_at ?? B.news?.fetched_at) }}</p>
         <ContributeBtn kind="noticia" :city="cityKey" :note="'Notícia sobre ' + doc.name" :text="t('Sugerir fonte')" sm />
       </section>
 
@@ -188,7 +188,7 @@
               </MoreList>
             </template>
           </article>
-          <p class="mono mp-src">{{ t('coletado em') }} {{ d(B.spots.fetched_at) }}</p>
+          <p class="mono mp-src">{{ L('Curadoria com fontes em cada item', 'Curated with sources on each item') }}</p>
           <ContributeBtn kind="noticia" :city="cityKey" :note="'Ponto turístico em ' + doc.name" :text="t('Sugerir fonte')" sm />
         </template>
         <template v-if="B.heritage?.items?.length">
@@ -196,7 +196,7 @@
           <VoGlassList :n="5">
             <li v-for="i in B.heritage.items" :key="i.url"><a :href="i.url" target="_blank" rel="noopener">{{ i.title }}</a><span class="mono mut">{{ i.source }}<template v-if="i.date"> · {{ d(i.date) }}</template></span></li>
           </VoGlassList>
-          <p class="mono mp-src">{{ t('coletado em') }} {{ d(B.heritage.fetched_at) }}</p>
+          <p class="mono mp-src">{{ L('Curadoria com fontes em cada item', 'Curated with sources on each item') }}</p>
         </template>
         <template v-if="B.osmplaces?.see?.length || B.osmplaces?.stay?.length">
           <h3 class="display mp-h3">{{ t('Atrações e hospedagem no mapa') }}</h3>
@@ -218,14 +218,14 @@
         <template v-if="B.falls?.items?.length">
           <h3 class="display mp-h3">{{ t('Cachoeiras') }}</h3>
           <VoGlassList :n="6">
-            <li v-for="i in B.falls.items" :key="i.url"><a :href="i.url" target="_blank" rel="noopener">{{ i.name }}</a><span class="mono mut">{{ i.source }} · {{ t('coletado em') }} {{ d(i.collected_at || B.falls.fetched_at) }}<template v-if="i.verified_by"> · {{ t('verificado pelo editor em') }} {{ d(i.verified_at) }} ({{ i.verified_basis }})</template></span></li>
+            <li v-for="i in B.falls.items" :key="i.url"><a :href="i.url" target="_blank" rel="noopener">{{ i.name }}</a><span class="mono mut">{{ i.source }}<template v-if="i.collected_at || i.source === 'OpenStreetMap'"> · {{ t('coletado em') }} {{ d(i.collected_at || B.falls.fetched_at) }}</template><template v-if="i.verified_by"> · {{ t('verificado pelo editor em') }} {{ d(i.verified_at) }} ({{ i.verified_basis }})</template></span></li>
           </VoGlassList>
           <p class="mono mp-src">{{ t('Fonte') }}: OpenStreetMap (ODbL), Google Maps · {{ t('dados colaborativos, podem estar incompletos') }}</p>
         </template>
         <template v-if="B.gmapsplaces?.items?.length">
           <h3 class="display mp-h3">{{ t('Mais lugares no Google Maps') }}</h3>
           <VoGlassList :n="6">
-            <li v-for="i in B.gmapsplaces.items" :key="i.place_id"><a :href="i.url" target="_blank" rel="noopener">{{ i.name }}</a><span class="mono mut">{{ i.category }} · Google Maps · {{ t('coletado em') }} {{ d(i.collected_at || B.gmapsplaces.fetched_at) }}</span></li>
+            <li v-for="i in B.gmapsplaces.items" :key="i.place_id"><a :href="i.url" target="_blank" rel="noopener">{{ i.name }}</a><span class="mono mut">{{ i.category }} · Google Maps<template v-if="i.collected_at"> · {{ t('coletado em') }} {{ d(i.collected_at) }}</template></span></li>
           </VoGlassList>
           <p class="mono mp-src">{{ t('Fonte') }}: Google Maps · {{ t('só nome, categoria, coordenada e link') }} · {{ t('o que já está no OpenStreetMap não se repete') }}</p>
         </template>
@@ -325,7 +325,7 @@
       <section id="mp-fontes" class="mp-s">
         <div class="chap mono"><b>11</b><i /><span>{{ t('Coleta') }}</span></div>
         <p class="mp-lede">{{ t('Esta página é montada por uma coleta automática diária (GitHub Actions) que lê fontes públicas e grava um arquivo por cidade. Fontes que falham mantêm o dado anterior, marcado.') }} {{ t('Última coleta') }}: {{ d(doc.generated_at) }}.</p>
-        <ul class="mp-status mono"><li v-for="s in doc.status" :key="s.id" :class="{ bad: !s.ok }">{{ s.id }}: {{ s.kept ? L('não consultado nesta execução', 'not checked in this run') : s.skipped ? L('sem bloco aplicável', 'no applicable section') : s.ok ? 'OK' : s.kept_previous ? L('falha; última cópia mantida', 'failed; previous copy kept') : L('falha; dado indisponível', 'failed; data unavailable') }}<template v-if="s.kept_previous && B[s.id]?.fetched_at"> · {{ L('coletado em', 'collected on') }} {{ d(B[s.id].fetched_at) }}</template></li></ul>
+        <ul class="mp-status mono"><li v-for="s in doc.status" :key="s.id" :class="{ bad: !s.ok }">{{ s.id }}: {{ s.kept ? L('não consultado nesta execução', 'not checked in this run') : s.skipped ? L('sem bloco aplicável', 'no applicable section') : s.status === 'reference' ? L('referência local ou link', 'local reference or link') : s.status === 'partial' ? L('parcial', 'partial') : s.ok ? 'OK' : s.kept_previous ? L('falha; última cópia mantida', 'failed; previous copy kept') : L('falha; dado indisponível', 'failed; data unavailable') }}<template v-if="s.kept_previous && (s.collected_at || (!s.mode && B[s.id]?.fetched_at))"> · {{ L('coletado em', 'collected on') }} {{ d(s.collected_at || B[s.id]?.fetched_at) }}</template></li></ul>
       </section>
     </template>
 
@@ -382,7 +382,7 @@ const name = computed(() => MUN_SLUGS.find((c) => c.slug === slug.value)?.name ?
 const { data: doc, pending } = await useFetch<any>(() => `${base}data/municipios/${slug.value}.json`, { server: false, default: () => null })
 const { data: hydro } = await useFetch<any>(() => `${base}data/municipios/hydro/${slug.value}.json`, { server: false, default: () => null })
 const B = computed<any>(() => doc.value?.blocks ?? {})
-const collectionGaps = computed(() => (doc.value?.status ?? []).filter((s: { ok: boolean }) => s.ok === false))
+const collectionGaps = computed(() => (doc.value?.status ?? []).filter((s: { ok: boolean; status?: string }) => s.ok === false || s.status === 'partial'))
 const collectionAge = computed(() => clock.value ? dataFreshness(doc.value?.generated_at, 3, clock.value) : 'current')
 const cityKey = computed(() => (doc.value?.name === 'Ibitiúra de Minas' ? 'Ibitiura de Minas' : doc.value?.name ?? name.value))
 const lede = computed(() => t('Notícias, Câmara, fotos, biodiversidade, cultura e áreas protegidas, cada item com fonte e data.'))

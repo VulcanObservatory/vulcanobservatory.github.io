@@ -5,6 +5,7 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
 import { fetchText, parseFeed, decodeEntities } from './lib.mjs'
 import { scoreItem, decide } from './news-filter.mjs'
+import { reconcileHeadlines } from './collection-status.mjs'
 
 const cfg = JSON.parse(readFileSync(new URL('./news-sources.json', import.meta.url)))
 const MAX_AGE_DAYS = 400, MIN_PER_CITY = 4, MAX_PER_CITY = 40
@@ -132,20 +133,25 @@ export async function collectNews() {
   const counts = Object.fromEntries(cfg.cities.map((c) => [c, final.filter((k) => k.city === c).length]))
   counts['Região'] = final.filter((k) => k.city === 'Região').length
   const audit = { generated_at: now, candidates: cands.length, kept: final.length, rejected: rejected.length, per_city: counts, searches: searchLog, rejected_sample: rejected.sort((a, b) => b.score - a.score).slice(0, 150) }
-  health.push({ id: 'news-search', name: 'Bing News + Google News (busca por município e tema)', url: 'https://news.google.com', kind: 'busca de notícias', status: searchLog.some((l) => l.items) ? 'ok' : 'falhou', items: final.length })
+  const searchItems = searchLog.reduce((sum, entry) => sum + entry.items, 0)
+  health.push({ id: 'news-search', name: 'Bing News + Google News (busca por município e tema)', url: 'https://news.google.com', kind: 'busca de notícias', status: searchItems ? 'ok' : searchLog.some((l) => l.error) ? 'falhou' : 'sem itens recentes', items: searchItems })
   return { items: final, health, audit }
 }
 
 /** CLI: refresh only the headlines inside public/data (entities.json keeps every other entity untouched). */
 if (import.meta.url === `file://${process.argv[1]}`) {
   const r = await collectNews()
-  if (!r.items.length) { console.error('no headlines, keeping previous files'); process.exit(1) }
   mkdirSync('public/data', { recursive: true })
   const f = 'public/data/entities.json'
   const prev = existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : { entities: [] }
-  writeFileSync(f, JSON.stringify({ generated_at: prev.generated_at, news_generated_at: r.audit.generated_at, entities: [...prev.entities.filter((e) => e.type !== 'noticia'), ...r.items] }))
-  writeFileSync('public/data/news-audit.json', JSON.stringify(r.audit))
+  const { news, metadata, health, fresh } = reconcileHeadlines(prev, r)
+  if (!news.length) { console.error('no headlines or previous snapshot; leaving published files untouched'); process.exit(1) }
+  writeFileSync(f, JSON.stringify({ ...prev, ...(fresh ? { news_generated_at: metadata.attempted_at } : {}), news_collection: metadata, entities: [...prev.entities.filter((e) => e.type !== 'noticia'), ...news] }))
+  writeFileSync('public/data/news-audit.json', JSON.stringify({ ...r.audit, collection: metadata }))
   const hf = 'public/data/health.json'
-  if (existsSync(hf)) { const h = JSON.parse(readFileSync(hf, 'utf8')); const ids = new Set(r.health.map((x) => x.id)); h.sources = [...h.sources.filter((s) => !ids.has(s.id) && !String(s.id).startsWith('off-') && !['jornal-da-regiao', 'jornal-cidade-rc'].includes(s.id)), ...r.health]; writeFileSync(hf, JSON.stringify(h)) }
-  console.log('kept', r.items.length, 'rejected', r.audit.rejected, JSON.stringify(r.audit.per_city))
+  const h = existsSync(hf) ? JSON.parse(readFileSync(hf, 'utf8')) : { sources: [] }
+  const ids = new Set(health.map((x) => x.id))
+  h.sources = [...h.sources.filter((s) => !ids.has(s.id) && !String(s.id).startsWith('off-') && !['jornal-da-regiao', 'jornal-cidade-rc'].includes(s.id)), ...health]
+  writeFileSync(hf, JSON.stringify({ ...h, news_collection: metadata }))
+  console.log('headlines', metadata.status, 'fresh', fresh, 'retained', metadata.retained_count, 'rejected', r.audit.rejected)
 }

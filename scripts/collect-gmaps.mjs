@@ -3,10 +3,13 @@
 // Only public place facts are kept: name, category, coordinates, address text, Maps link, rating counts. No phone, e-mail, website, reviews, photos.
 // Usage: GMAPS_BIN=./gms node scripts/collect-gmaps.mjs [--only slug] [--dry]
 import { execFileSync } from 'node:child_process'
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { km } from './lib.mjs'
-import { curate, cleanName } from './gmaps-curate.mjs'
+import { curate } from './gmaps-curate.mjs'
+import { readCandidateBatch } from './gmaps-batch.mjs'
+import { collectionStatus, lastCollection } from './collection-status.mjs'
 
+const now = new Date().toISOString()
 const BIN = process.env.GMAPS_BIN || 'google-maps-scraper'
 const cfg = JSON.parse(readFileSync('scripts/municipios-config.json', 'utf8')).cities
 const arg = (k) => { const i = process.argv.indexOf('--' + k); return i < 0 ? null : (process.argv[i + 1]?.startsWith('--') || process.argv[i + 1] == null ? true : process.argv[i + 1]) }
@@ -27,25 +30,27 @@ const load = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')) } catch {
 const known = []
 for (const e of load('public/data/entities.json')?.entities ?? []) if (e.type !== 'noticia' && e.lat != null) known.push({ name: e.name, lat: e.lat, lon: e.lon, src: 'OSM' })
 const pl = load('public/data/municipios/_places.json'); for (const p of Array.isArray(pl) ? pl : pl?.places ?? []) if (p.lat != null && p.kind !== 'agente_cultural') known.push({ name: p.name, lat: p.lat, lon: p.lon, src: 'lugar do site' })
-try {
+if (!DRY) try {
   const r = await fetch((process.env.VULCAN_API || 'https://vulcan-preview.earthguardians-host.workers.dev') + '/api/places', { signal: AbortSignal.timeout(20000) })
   if (r.ok) for (const p of (await r.json()).places ?? []) if (p.lat != null && p.kind !== 'agente_cultural' && p.sources?.[0]?.system !== 'Google Maps') known.push({ name: p.name, lat: p.lat, lon: p.lon, src: p.sources?.[0]?.system === 'OpenStreetMap' ? 'OSM' : 'lugar do site' })
 } catch { /* offline: local copies only */ }
 
-mkdirSync('/tmp/gmaps', { recursive: true })
-const today = new Date().toISOString().slice(0, 10)
 // Rebuilt every run from raw Maps titles (kept as maps_title) so cleaning and filters always apply; earlier finds are re-judged, not trusted.
-const found = new Map(((load(process.env.PREV_RAW || OUT)?.candidates) ?? []).map((c) => [c.place_id, { ...c, name: c.maps_title || c.name }]))
+const previous = load(process.env.PREV_RAW || OUT)?.candidates ?? []
+const found = new Map(previous.map((c) => [c.place_id, { ...c, name: c.maps_title || c.name }]))
+const checked = new Set(), failed = []
+const cities = cfg.filter((c) => !ONLY || c.slug === ONLY)
+if (!cities.length) throw new Error('Unknown city; existing candidate file unchanged')
 let fresh = 0, seenRaw = 0
-for (const city of cfg.filter((c) => !ONLY || c.slug === ONLY)) {
+for (const city of cities) {
   const queries = []
   for (const [cat, d] of Object.entries(CATS)) for (const q of d.q) queries.push({ cat, text: `${q} em ${city.name}, ${city.uf}, Brasil` })
-  writeFileSync('/tmp/gmaps/q.txt', queries.map((q) => q.text).join('\n') + '\n')
   if (DRY) { console.log(city.slug, queries.length, 'queries'); continue }
-  try { execFileSync(BIN, ['-input', '/tmp/gmaps/q.txt', '-json', '-results', '/tmp/gmaps/out.json', '-depth', '2', '-lang', 'pt-BR', '-fast-mode', '-geo', `${city.lat},${city.lon}`, '-radius', String(RADIUS[city.slug] || 10000), '-zoom', '12', '-c', '1', '-exit-on-inactivity', '60s'], { stdio: 'ignore', timeout: 6 * 60e3 }) }
-  catch (e) { console.error(city.slug, 'scraper failed:', e.message.slice(0, 80)); continue }
-  let rows = []; try { const t = readFileSync('/tmp/gmaps/out.json', 'utf8').trim(); rows = t.split('\n').filter(Boolean).map((l) => JSON.parse(l)) } catch { /* empty */ }
-  for (const r of rows.flat().filter(Boolean)) {
+  let rows
+  try {
+    rows = readCandidateBatch(queries.map(({ text }) => text), (input, output) => execFileSync(BIN, ['-input', input, '-json', '-results', output, '-depth', '2', '-lang', 'pt-BR', '-fast-mode', '-geo', `${city.lat},${city.lon}`, '-radius', String(RADIUS[city.slug] || 10000), '-zoom', '12', '-c', '1', '-exit-on-inactivity', '60s'], { stdio: 'ignore', timeout: 6 * 60e3 }))
+  } catch (error) { failed.push(city.slug); console.error(city.slug, 'collection failed:', error.message.slice(0, 100)); continue }
+  for (const r of rows) {
     seenRaw++
     const lat = r.latitude, lon = r.longitude
     if (!r.place_id || !r.title || lat == null || lon == null) continue
@@ -55,15 +60,19 @@ for (const city of cfg.filter((c) => !ONLY || c.slug === ONLY)) {
     const cats = [r.category, ...(r.categories || [])].filter(Boolean)
     const text = norm(r.title + ' ' + cats.join(' '))
     const cat = /cachoeira|queda|salto|po[cç]o/.test(text) ? 'cachoeira' : /museu|teatro|cultur|biblioteca|galeria|cinema|centro de artes/.test(text) ? 'cultura' : /mirante|parque|trilha|turist|atra[cç][aã]o|jardim|gruta|reserva|pico|serra|lago|represa/.test(text) ? 'turismo' : null
-    if (!cat || found.has(r.place_id)) continue
-    const c = { id: 'gmaps-' + r.place_id, place_id: r.place_id, name: r.title.trim(), maps_title: r.title.trim(), kind: CATS[cat].kind, category_label: CATS[cat].label, gmaps_category: r.category || cats[0] || '', city: city.name, city_slug: city.slug, lat, lon, address: r.address || '', rating: r.review_rating || null, reviews: r.review_count || 0, source: { name: 'Google Maps', url: r.link, collected_at: today }, status: 'candidate', verified: false }
+    if (!cat) continue
+    checked.add(r.place_id)
+    if (found.has(r.place_id)) continue
+    const c = { id: 'gmaps-' + r.place_id, place_id: r.place_id, name: r.title.trim(), maps_title: r.title.trim(), kind: CATS[cat].kind, category_label: CATS[cat].label, gmaps_category: r.category || cats[0] || '', city: city.name, city_slug: city.slug, lat, lon, address: r.address || '', rating: r.review_rating || null, reviews: r.review_count || 0, source: { name: 'Google Maps', url: r.link, collected_at: now }, status: 'candidate', verified: false }
     found.set(r.place_id, c); fresh++
   }
 }
 if (!DRY) {
+  if (failed.length === cities.length) throw new Error('No city batch validated; previous candidate file unchanged')
   const rawCount = found.size
   const { kept, stats, examples } = curate([...found.values()], known)
   const candidates = kept.sort((a, b) => a.city.localeCompare(b.city) || a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name))
-  writeFileSync(OUT, JSON.stringify({ generated_at: new Date().toISOString(), note: 'Candidatos vindos do Google Maps. Nao sao publicados sem revisao; cada item traz fonte, link e data.', tool: 'gosom/google-maps-scraper v1.30.1', raw_count: rawCount, filtered: stats, filtered_examples: examples, known_places_compared: known.length, candidates }))
+  const collection = collectionStatus({ attemptedAt: now, collectedAt: seenRaw ? now : lastCollection(previous), status: failed.length ? 'partial' : seenRaw ? 'ok' : 'empty', retained: candidates.filter((row) => !checked.has(row.place_id)).length })
+  writeFileSync(OUT, JSON.stringify({ generated_at: new Date().toISOString(), collection: { ...collection, requested_cities: cities.map((city) => city.slug), failed_cities: failed }, note: 'Candidatos vindos do Google Maps. Nao sao publicados sem revisao; cada item traz fonte, link e data.', tool: 'gosom/google-maps-scraper v1.30.1', raw_count: rawCount, filtered: stats, filtered_examples: examples, known_places_compared: known.length, candidates }))
   console.log(`raw ${rawCount}, kept ${candidates.length}, known ${known.length}`); console.log(stats)
 }
