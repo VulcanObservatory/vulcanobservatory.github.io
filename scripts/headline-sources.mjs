@@ -10,7 +10,7 @@ const tag = (xml, name) => xml.match(new RegExp(`<${name}(?=[\\s>])[^>]*(?<!/)>(
 const attrs = (start) => Object.fromEntries([...start.matchAll(/(?:^|\s)([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map((m) => [m[1].toLowerCase(), entities(m[2] ?? m[3])]))
 
 export function httpUrl(value, base) {
-  if (!value?.trim()) return null
+  if (typeof value !== 'string' || !value.trim()) return null
   try {
     const url = new URL(entities(value.trim()), base)
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return null

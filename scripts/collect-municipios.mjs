@@ -4,11 +4,13 @@
 // Usage: node scripts/collect-municipios.mjs [slug ...]
 import { gunzipSync } from 'node:zlib'
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
-import { decodeEntities, parseFeed, isExcluded } from './lib.mjs'
+import { decodeEntities, isExcluded } from './lib.mjs'
 import { mapsForCity, writeChecked, applyEditor } from './gmaps-merge.mjs'
 import { municipalBlock, reconcileMunicipalTables } from './collection-status.mjs'
 import { MUNIC_TABLES, parseMunicTable, parseSidraIndicators, retainIndicators } from './municipal-sidra.mjs'
 import { writeJsonAtomic } from './explorar-inputs.mjs'
+import { localPublicationDay, mergePartialCouncil, publishedOnPage, readCouncil, sectionLink } from './municipal-council.mjs'
+import { readHeadlineFeed } from './headline-sources.mjs'
 
 const OUT = 'public/data/municipios'
 const UA = 'VulcanObservatoryBot/0.3 (+https://github.com/guardioesdaterra/Vulcan-Observatory; contato via repositorio)'
@@ -39,8 +41,6 @@ async function get(url, { as = 'json', headers = {}, timeout = 40000, tries = 2 
   throw new Error(`${err.message} ${url.slice(0, 120)}`)
 }
 const strip = (s) => decodeEntities(String(s ?? '')).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
-// Feed dates are instants; the city reads them in Brasília time (an item at 23:00 BRT is 02:00Z the next day).
-const isoBR = (d) => (d ? new Date(d).toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' }) : null)
 const iso = (d) => (d ? new Date(d).toISOString().slice(0, 10) : null)
 const norm = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 
@@ -101,87 +101,88 @@ function dsDate(s) { const m = s.match(/(\d{2})\/(\d{2})\/(\d{4})/); return m ? 
 const MESES = { janeiro: '01', fevereiro: '02', 'março': '03', marco: '03', abril: '04', maio: '05', junho: '06', julho: '07', agosto: '08', setembro: '09', outubro: '10', novembro: '11', dezembro: '12' }
 function ptDate(s) { const m = norm(s).match(/(\d{1,2}) de ([a-z]+) de (\d{4})/); return m && MESES[m[2]] ? `${m[3]}-${MESES[m[2]]}-${m[1].padStart(2, '0')}` : null }
 async function dsNews(site, max) {
-  const html = await get(site, { as: 'text' })
+  const html = await readCouncil(site)
   const blocks = html.split('<article class="ds-noticia">').slice(1, max + 1)
-  const items = []
+  const items = []; let missing = 0
   for (const b of blocks) {
     const h = b.match(/ds-noticia__cabecalho"[^>]*href="([^"]+)"[\s\S]*?ds-noticia__titulo">([\s\S]*?)<\/h3>/)
-    if (!h) continue
-    const url = new URL(decodeEntities(h[1]), site).href
-    // The date is the one printed on the item ("03 de Dezembro de 2026"), or the full date read inside the news page; without one the item is not shown.
-    let date = ptDate(strip(b.match(/ds-noticia__quando">([\s\S]*?)<\/span>/)?.[1] ?? ''))
+    const url = h && sectionLink(h[1], site)
+    if (!url) { missing++; continue }
+    let date = localPublicationDay(ptDate(strip(b.match(/ds-noticia__quando">([\s\S]*?)<\/span>/)?.[1] ?? '')))
     let title = strip(h[2])
     const full = b.match(/ds-noticia__imagem"[^>]*title="([^"]+)"/)?.[1]
     if (full && title.endsWith('...')) title = strip(full)
-    if (!date || title.endsWith('...')) {
-      try {
-        const page = await get(url, { as: 'text', tries: 1 })
-        if (!date) date = dsDate(page)
-      } catch {}
+    if (!date) {
+      try { date = publishedOnPage(await readCouncil(url)) } catch {}
       await sleep(400)
     }
-    if (!date) continue
+    if (!date || !title) { missing++; continue }
     items.push({ title, date, url })
   }
-  return items
+  if (!items.length) throw new Error('portal: no confirmed news cards')
+  return { items, missing }
 }
 const MESES_ABBR = { jan: '01', fev: '02', mar: '03', abr: '04', mai: '05', jun: '06', jul: '07', ago: '08', set: '09', out: '10', nov: '11', dez: '12' }
 function abbrDate(s) { const m = norm(s).match(/(\d{1,2})\s+([a-z]{3})\s+(\d{4})/); return m && MESES_ABBR[m[2]] ? `${m[3]}-${MESES_ABBR[m[2]]}-${m[1].padStart(2, '0')}` : null }
-// Generic listing collector for câmara sites with no feed/API: splits the page on a per-city
-// marker and pulls link/title/date from each block with the configured regexes. When the cards
-// carry no date (date_in: "detail"), the news page itself is read once, like dsNews does.
-const BROWSER_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
+// The listing and selectors are per municipality; detail requests are limited to matched cards at the same site.
 async function listNews(k, max = 8) {
-  const headers = k.ua === 'browser' ? { 'user-agent': BROWSER_UA } : {}
-  const html = await get(k.page, { as: 'text', headers })
+  const html = await readCouncil(k.page)
   const blocks = html.split(k.split).slice(1, max + 1)
-  const items = []
+  const items = []; let missing = 0
   for (const b of blocks) {
     const lm = b.match(new RegExp(k.link)); const tm = b.match(new RegExp(k.title))
-    if (!lm || !tm) continue
+    if (!lm || !tm) { missing++; continue }
     const title = strip(tm[1])
-    if (title.length < 10) continue
-    const url = new URL(decodeEntities((k.link_prefix || '') + lm[1]), k.page).href
+    const url = sectionLink((k.link_prefix || '') + lm[1], k.page, k.link_prefix)
+    if (title.length < 10 || !url) { missing++; continue }
     let date = null
-    if (k.date) { const dm = b.match(new RegExp(k.date)); if (dm) date = ptDate(dm[1]) || dsDate(dm[1]) || abbrDate(dm[1]) }
+    if (k.date) { const dm = b.match(new RegExp(k.date)); if (dm) date = localPublicationDay(ptDate(dm[1]) || dsDate(dm[1]) || abbrDate(dm[1])) }
     if (!date && k.date_in === 'detail') {
-      try { const page = await get(url, { as: 'text', tries: 1, headers }); date = ptDate(page) || dsDate(page) || abbrDate(page) } catch {}
+      try { date = publishedOnPage(await readCouncil(url)) } catch {}
       await sleep(400)
     }
-    if (!date) continue
+    if (!date) { missing++; continue }
     items.push({ title, date, url })
   }
-  return items
+  if (!items.length) throw new Error('listing: no confirmed news cards')
+  return { items, missing }
 }
-async function camara(c) {
+async function camara(c, ctx, previous) {
   const k = c.camara
   const out = { name: k.name, site: k.site, items: [], method: k.kind }
+  let missing = 0
   if (k.kind === 'sapl') {
-    const j = await get(`${k.api}/api/materia/materialegislativa/?o=-data_apresentacao&page_size=40`)
-    const tipos = new Map()
-    const tj = await get(`${k.api}/api/materia/tipomaterialegislativa/?page_size=100`).catch(() => null)
-    for (const t of tj?.results ?? []) tipos.set(t.id, t.descricao)
-    out.items = j.results.filter((m) => m.ementa).map((m) => ({ title: m.__str__, text: strip(m.ementa).slice(0, 320), type: tipos.get(m.tipo) ?? null, date: m.data_apresentacao, url: `${k.api}${m.link_detail_backend}` })).slice(0, 15)
+    const [j, tj] = await Promise.all([
+      readCouncil(`${k.api}/api/materia/materialegislativa/?o=-data_apresentacao&page_size=40`, 'json'),
+      readCouncil(`${k.api}/api/materia/tipomaterialegislativa/?page_size=100`, 'json').catch(() => null),
+    ])
+    if (!Array.isArray(j?.results)) throw new Error('SAPL: invalid list of bills')
+    const tipos = new Map((Array.isArray(tj?.results) ? tj.results : []).map((t) => [t.id, t.descricao]))
+    const oldTypes = new Map((previous?.items ?? []).map((item) => [item.url, item.type]))
+    for (const matter of j.results) {
+      const title = String(matter?.__str__ ?? '').trim(), text = strip(matter?.ementa)
+      const url = sectionLink(matter?.link_detail_backend, k.api)
+      const date = localPublicationDay(matter?.data_apresentacao)
+      if (!title || !text || !url || !date) { missing++; continue }
+      out.items.push({ title, text: text.slice(0, 320), type: tipos.get(matter.tipo) ?? oldTypes.get(url) ?? null, date, url })
+      if (out.items.length >= 15) break
+    }
+    if (!Array.isArray(tj?.results)) missing++
     out.what = 'matérias legislativas mais recentes (SAPL, API aberta da Câmara)'
-  } else if (k.kind === 'wp') {
-    const xml = await get(k.feed, { as: 'text' })
-    out.items = parseFeed(xml).slice(0, 15).map((i) => ({ title: i.title, date: isoBR(i.date), url: i.link }))
-    out.what = 'notícias do site da Câmara (feed RSS)'
-  } else if (k.kind === 'rss') {
-    const xml = await get(k.feed, { as: 'text' })
-    const desc = new Map([...xml.matchAll(/<item[\s\S]*?<\/item>/g)].map((m) => [(m[0].match(/<link>([^<]+)<\/link>/) || [])[1], strip(decodeEntities((m[0].match(/<description>([\s\S]*?)<\/description>/) || [])[1] || ''))]))
-    out.items = parseFeed(xml).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 15).map((i) => ({ title: i.title, ...(desc.get(i.link) ? { text: desc.get(i.link).slice(0, 240) } : {}), date: isoBR(i.date), url: i.link }))
-    out.what = 'notícias do site da Câmara (feed RSS)'
-  } else if (k.kind === 'ds') {
-    out.items = await dsNews(k.site, 8)
-    out.what = 'notícias do site da Câmara (leitura da página inicial, data lida na própria notícia)'
-  } else if (k.kind === 'list') {
-    out.items = await listNews(k, 8)
-    out.what = 'notícias do site da Câmara (leitura da página de notícias, sem feed disponível)'
-  } else if (k.kind === 'link') { out.what = 'sem coleta automática: o site da Câmara não oferece feed nem API aberta'; return out
-  } else throw new Error('camara: unknown collector')
-  if (!out.items.length) throw new Error('camara: nothing parsed')
-  return out
+  } else if (k.kind === 'wp' || k.kind === 'rss') {
+    const feed = readHeadlineFeed(await readCouncil(k.feed), { endpoint: k.feed })
+    out.items = feed.items.map((row) => ({ title: row.title, ...(k.kind === 'rss' && row.snippet ? { text: row.snippet.slice(0, 240) } : {}), date: localPublicationDay(row.published_at), url: row.link })).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 15)
+    missing = feed.rejected
+    out.what = 'notícias do site da Câmara (feed RSS/Atom)'
+  } else if (k.kind === 'ds' || k.kind === 'list') {
+    const listing = k.kind === 'ds' ? await dsNews(k.site, 8) : await listNews(k, 8)
+    out.items = listing.items; missing = listing.missing
+    out.what = 'notícias do site da Câmara (listagem pública e publicação confirmada)'
+  } else if (k.kind === 'link') { out.what = 'sem coleta automática: o site da Câmara não oferece feed nem API aberta'; return out }
+  else throw new Error('camara: unknown collector')
+  if (!out.items.length) throw new Error('camara: no confirmed items')
+  const merged = mergePartialCouncil(out.items, missing ? previous?.items : [])
+  return { ...out, items: merged.items, ...(missing ? { partial: true, retained_count: merged.kept, unconfirmed_count: missing } : {}) }
 }
 async function culture(c, ctx) {
   if (ctx.placesUnavailable) throw new Error('places API did not confirm the cultural places dataset')
@@ -424,15 +425,22 @@ async function ibge(c, ctx, previous) {
   return { ...retainIndicators({ panes: { ...census.value, ...estimate.value }, prior: previous, at: now }),
     url: 'https://sidra.ibge.gov.br/tabela/4714', estimate_url: 'https://sidra.ibge.gov.br/tabela/6579', source: 'IBGE, Censo Demográfico 2022 (SIDRA, tabela 4714) e estimativa de população (tabela 6579)' }
 }
-async function news(c, ctx) {
+async function news(c, ctx, previous) {
   const ents = ctx.entities.filter((e) => e.type === 'noticia' && (e.city === c.name || e.city === c.alias))
   const fromPipe = ctx.news.filter((n) => n.city === c.name || n.city === c.alias)
   const items = [...fromPipe.map((n) => ({ title: n.title, url: n.url ?? n.link, source: n.source?.name ?? n.source, date: (n.published_at ?? n.date ?? '').slice(0, 10) || null })), ...ents.map((e) => ({ title: e.name, url: e.url, source: e.source.name, date: (e.published_at ?? e.source.collected_at ?? '').slice(0, 10), collected: !e.published_at }))]
+  let partial = false
   if (c.prefeitura?.kind === 'ds') {
-    try { for (const i of await dsNews(c.prefeitura.site, 8)) items.push({ ...i, source: c.prefeitura.name }) } catch (e) { console.error(`prefeitura ${c.slug}: ${e.message}`) }
+    try {
+      const got = await dsNews(c.prefeitura.site, 8)
+      items.push(...got.items.map((item) => ({ ...item, source: c.prefeitura.name })))
+      partial = got.missing > 0
+    } catch (e) { partial = true; console.error(`prefeitura ${c.slug}: ${e.message}`) }
   }
-  const seen = new Set()
-  return { items: items.filter((i) => i.url && !seen.has(i.url) && seen.add(i.url)).sort((a, b) => (b.date ?? '').localeCompare(a.date ?? '')).slice(0, 40) }
+  const oldPortal = partial ? (previous?.items ?? []).filter((item) => item.source === c.prefeitura?.name) : []
+  const merged = mergePartialCouncil(items, oldPortal)
+  if (partial && !merged.items.length) throw new Error('prefeitura: no confirmed items or retained copy')
+  return { items: merged.items.slice(0, 40), ...(partial ? { partial: true, retained_count: merged.kept } : {}) }
 }
 
 // ---------- run ----------
@@ -473,10 +481,10 @@ for (const c of CITIES) {
     else {
       try {
         let data = await fn(c, ctx, previous)
-        const partial = (id === 'munic' && data?.items?.some((row) => row.error)) || (id === 'falls' && ctx.placesUnavailable) || (id === 'ibge' && data?.partial)
+        const partial = (id === 'munic' && data?.items?.some((row) => row.error)) || (id === 'falls' && ctx.placesUnavailable) || (['ibge', 'camara', 'news'].includes(id) && data?.partial)
         if (id === 'munic' && data?.items?.length && data.items.every((row) => row.error)) throw new Error('IBGE MUNIC: no table could be confirmed')
         if (id === 'munic' && data?.items) data = reconcileMunicipalTables(data, previous, now)
-        const retained = id === 'ibge' ? data.retained_count ?? 0 : id === 'munic' ? data?.items?.filter((row) => row.stale).length ?? 0 : 0
+        const retained = ['ibge', 'camara', 'news'].includes(id) ? data?.retained_count ?? 0 : id === 'munic' ? data?.items?.filter((row) => row.stale).length ?? 0 : 0
         outcome = municipalBlock({ ...context, data, partial, retained })
       } catch (error) {
         failed++; console.error(`FAIL ${c.slug}/${id}: ${error.message}`)
