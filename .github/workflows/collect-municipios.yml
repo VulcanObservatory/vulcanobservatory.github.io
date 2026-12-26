@@ -8,7 +8,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }
+        with:
+          fetch-depth: ${{ vars.VULCAN_COLLECTOR_WRITES == 'enabled' && '0' || '1' }}
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       # One JSON per city. A failing source keeps that city's previous block (marked stale), so the run does not fail.
