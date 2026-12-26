@@ -1,0 +1,12 @@
+# Explorar: fontes específicas e retenção
+
+| Painel | Página pública canônica | Artefato ou recorte permitido | Publicação |
+| --- | --- | --- | --- |
+| Reservatórios | [ONS, EAR Diário por Reservatório](https://dados.ons.org.br/dataset/ear-diario-por-reservatorio) | CSV anual `EAR_DIARIO_RESERVATORIOS_<ano>.csv` do bucket oficial. Apenas Caconde e Furnas. O ano anterior só complementa os 120 dias, nunca substitui um arquivo corrente inválido. | Série em ordem por data, percentual entre 0 e 100, sem duplicatas conflitantes. `data_until` é a data mais antiga entre as últimas medições das duas séries. |
+| Clima | [NASA POWER, Monthly API](https://power.larc.nasa.gov/docs/services/api/temporal/monthly/) | Endpoint JSON mensal no ponto `-21.79, -46.56`, `T2M` e `PRECTOTCORR`, janela móvel de dez anos civis completos. | Pares válidos de meses; sem média anual disfarçada de mês ou valores ausentes/sentinela. Mantém a cópia se a cobertura estiver baixa ou um mês anterior válido desaparecer da janela. |
+| População | [IBGE, SIDRA 4714](https://sidra.ibge.gov.br/tabela/4714) | Agregado 4714, variável 93, ano 2022 e códigos dos 13 municípios. | A rotina valida a referência versionada, sem renová-la. Atualização manual específica. |
+| Unidades de conservação | [MMA, catálogo CNUC](https://dados.mma.gov.br/dataset/unidadesdeconservacao) | Recurso CSV de março de 2026 fixado no coletor. O catálogo já lista julho de 2026; é uma referência distinta, a comparar antes de trocar a cópia versionada. | A rotina valida a referência versionada, sem renová-la. Atualização manual específica. |
+
+Não há busca genérica nem navegação pelo catálogo no job. Os dados remotos têm limite de tempo e tamanho; somente erros transitórios têm tentativas curtas e limitadas. Redirecionamentos saindo das origens permitidas são rejeitados. Um JSON de painel só substitui o anterior depois da validação e de uma gravação atômica. Em execução parcial, arquivos válidos de outros painéis podem ser publicados somente com o gate já existente habilitado; o run termina com erro para manter a falha visível. Falha geral não publica nada. Nenhum gate foi alterado.
+
+`collected_at` registra leitura validada, `generated_at` registra a montagem, `data_until` registra a cobertura do dado. Na validação diária de referências locais nada reabre a fonte ou muda a data anterior. Os testes usam respostas inventadas e não consultam a rede.
