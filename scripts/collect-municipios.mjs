@@ -7,6 +7,8 @@ import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
 import { decodeEntities, parseFeed, isExcluded } from './lib.mjs'
 import { mapsForCity, writeChecked, applyEditor } from './gmaps-merge.mjs'
 import { municipalBlock, reconcileMunicipalTables } from './collection-status.mjs'
+import { MUNIC_TABLES, parseMunicTable, parseSidraIndicators, retainIndicators } from './municipal-sidra.mjs'
+import { writeJsonAtomic } from './explorar-inputs.mjs'
 
 const OUT = 'public/data/municipios'
 const UA = 'VulcanObservatoryBot/0.3 (+https://github.com/guardioesdaterra/Vulcan-Observatory; contato via repositorio)'
@@ -190,22 +192,15 @@ async function culture(c, ctx) {
   return { counts: kinds, total: rows.length, items: list, api: `${WORKER}/api/places`, note: 'Agregador: dados do Mapa da Cultura (MinC), da Floresta Ativista, do Fora do Eixo e da Mídia Ninja, além do OpenStreetMap, com fonte e data em cada item.' }
 }
 async function munic(c) {
-  const out = []
-  const tabs = [[9703, 'Plano Municipal de Cultura'], [9706, 'Fundo Municipal (cultura e saúde)'], [9702, 'Conferência Municipal de Cultura nos últimos 4 anos'], [9705, 'Legislação municipal de proteção ao patrimônio cultural']]
-  for (const [t, label] of tabs) {
+  const items = []
+  for (const [table, label, category, dimension] of MUNIC_TABLES) {
     try {
-      const md = await get(`https://servicodados.ibge.gov.br/api/v3/agregados/${t}/metadados`)
-      const cls = (md.classificacoes ?? []).filter((x) => !/Classe de tamanho/i.test(x.nome))
-      const path = cls.map((x) => `c${x.id}/all`).join('/')
-      const rows = await get(`https://apisidra.ibge.gov.br/values/t/${t}/n6/${c.ibge}/v/all/p/last/${path}/c12446/47692?formato=json`)
-      const head = rows[0], dims = Object.keys(head).filter((k) => /^D\dN$/.test(k))
-      const data = rows.slice(1).filter((r) => /^\d+$/.test(r.V) && +r.V > 0)
-      const answers = data.map((r) => ({ variable: r.D2N, value: +r.V, cats: cls.map((x) => { const k = dims.find((d) => head[d] === x.nome); return k ? r[k] : null }).filter((v) => v && v !== 'Total') })).filter((a) => a.cats.length)
-      out.push({ table: t, label, year: rows[1]?.D3N ?? null, answers, url: `https://sidra.ibge.gov.br/tabela/${t}` })
-    } catch (e) { out.push({ table: t, label, error: String(e.message).slice(0, 140) }) }
+      const rows = await get(`https://apisidra.ibge.gov.br/values/t/${table}/n6/${c.ibge}/v/603/p/2021/c${category}/all/c12446/47692?formato=json`)
+      items.push(parseMunicTable(rows, { table, label, classes: [{ nome: dimension }], municipality: c.ibge }))
+    } catch (e) { items.push({ table, label, error: String(e.message).slice(0, 140) }) }
     await sleep(300)
   }
-  return { survey: 'IBGE, Pesquisa de Informações Básicas Municipais (MUNIC) 2021, bloco Cultura', items: out }
+  return { survey: 'IBGE, Pesquisa de Informações Básicas Municipais (MUNIC) 2021, bloco Cultura', items }
 }
 async function pnab(c) {
   const links = JSON.parse(readFileSync('scripts/sources/pnab.json', 'utf8')).cities[c.pnab_key ?? c.name] ?? []
@@ -420,14 +415,14 @@ function gmapsplaces(c) {
   if (!items.length) return null
   return { items, source: 'Google Maps', note: 'Nome, categoria, coordenada e link do Google Maps, com a data da coleta. Achados já listados no OpenStreetMap não se repetem.' }
 }
-async function ibge(c) {
-  const g = (u) => get(u)
-  const [cs, est] = await Promise.all([g(`https://apisidra.ibge.gov.br/values/t/4714/n6/${c.ibge}/v/all/p/last`), g(`https://apisidra.ibge.gov.br/values/t/6579/n6/${c.ibge}/v/9324/p/last`).catch(() => null)])
-  const v = (rows, name) => { const r = rows?.slice(1).find((x) => x.D2N === name); return r && /^[\d.]+$/.test(r.V) ? { value: +r.V, year: +r.D3N } : null }
-  const out = { population: v(cs, 'População residente'), area_km2: v(cs, 'Área da unidade territorial'), density: v(cs, 'Densidade demográfica'), estimate: v(est, 'População residente estimada'),
+async function ibge(c, ctx, previous) {
+  const [census, estimate] = await Promise.allSettled([
+    get(`https://apisidra.ibge.gov.br/values/t/4714/n6/${c.ibge}/v/93,6318,614/p/2022`).then((rows) => parseSidraIndicators(rows, { municipality: c.ibge, census: true })),
+    get(`https://apisidra.ibge.gov.br/values/t/6579/n6/${c.ibge}/v/9324/p/last`).then((rows) => parseSidraIndicators(rows, { municipality: c.ibge })),
+  ])
+  for (const [label, result] of [['Censo 4714', census], ['Estimativa 6579', estimate]]) if (result.status === 'rejected') console.error(`${c.slug}/${label}: ${result.reason?.message ?? 'sem resposta válida'}`)
+  return { ...retainIndicators({ panes: { ...census.value, ...estimate.value }, prior: previous, at: now }),
     url: 'https://sidra.ibge.gov.br/tabela/4714', estimate_url: 'https://sidra.ibge.gov.br/tabela/6579', source: 'IBGE, Censo Demográfico 2022 (SIDRA, tabela 4714) e estimativa de população (tabela 6579)' }
-  if (!out.population) throw new Error('ibge: no census value')
-  return out
 }
 async function news(c, ctx) {
   const ents = ctx.entities.filter((e) => e.type === 'noticia' && (e.city === c.name || e.city === c.alias))
@@ -443,9 +438,11 @@ async function news(c, ctx) {
 // ---------- run ----------
 const ctx = { places: [], placesUnavailable: false, entities: [], news: [], cnuc: null }
 try {
-  const places = (await get(`${WORKER}/api/places`)).places
-  if (!Array.isArray(places)) throw new Error('places API response did not contain a list')
-  ctx.places = places
+  if (!onlyBlocks.length || onlyBlocks.some((block) => ['culture', 'falls'].includes(block))) {
+    const places = (await get(`${WORKER}/api/places`)).places
+    if (!Array.isArray(places)) throw new Error('places API response did not contain a list')
+    ctx.places = places
+  }
 } catch (e) {
   ctx.placesUnavailable = true
   console.error('places API:', e.message)
@@ -475,11 +472,12 @@ for (const c of CITIES) {
     if (!checked) outcome = municipalBlock({ ...context, checked: false })
     else {
       try {
-        let data = await fn(c, ctx)
-        const partial = (id === 'munic' && data?.items?.some((row) => row.error)) || (id === 'falls' && ctx.placesUnavailable)
+        let data = await fn(c, ctx, previous)
+        const partial = (id === 'munic' && data?.items?.some((row) => row.error)) || (id === 'falls' && ctx.placesUnavailable) || (id === 'ibge' && data?.partial)
         if (id === 'munic' && data?.items?.length && data.items.every((row) => row.error)) throw new Error('IBGE MUNIC: no table could be confirmed')
         if (id === 'munic' && data?.items) data = reconcileMunicipalTables(data, previous, now)
-        outcome = municipalBlock({ ...context, data, partial })
+        const retained = id === 'ibge' ? data.retained_count ?? 0 : id === 'munic' ? data?.items?.filter((row) => row.stale).length ?? 0 : 0
+        outcome = municipalBlock({ ...context, data, partial, retained })
       } catch (error) {
         failed++; console.error(`FAIL ${c.slug}/${id}: ${error.message}`)
         outcome = municipalBlock({ ...context, error })
@@ -491,11 +489,11 @@ for (const c of CITIES) {
     await sleep(250)
   }
   applyEditor(doc)
-  writeFileSync(file, JSON.stringify(doc, null, 1))
+  writeJsonAtomic(file, doc)
   const b = doc.blocks
   const counts = { news: b.news?.items?.length ?? 0, camara: b.camara?.items?.length ?? 0, photos: b.photos?.items?.length ?? 0, species: b.inat?.species_total ?? 0, culture: b.culture?.total ?? 0, pnab_links: b.pnab?.links?.length ?? 0, ucs: b.cnuc?.items?.length ?? 0, osm_areas: b.osm?.areas?.length ?? 0 }
   index.cities.push({ slug: c.slug, name: c.name, uf: c.uf, counts, failed: doc.status.filter((s) => !s.ok).map((s) => s.id) })
   console.log(c.slug, JSON.stringify(counts))
 }
-if (!only.length) writeFileSync(`${OUT}/index.json`, JSON.stringify(index, null, 1))
+if (!only.length) writeJsonAtomic(`${OUT}/index.json`, index)
 if (failed) console.error(`${failed} block(s) failed (previous data kept where it existed)`)
