@@ -3,13 +3,15 @@ on:
   schedule: [{ cron: '23 */6 * * *' }]
   workflow_dispatch:
 permissions: { contents: write }
-concurrency: { group: collect-news, cancel-in-progress: false }
+# Both schedules publish the same snapshot. Keep the full collection inside the lock.
+concurrency: { group: 'headline-snapshot-${{ github.ref }}', cancel-in-progress: false }
 jobs:
   news:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ (github.ref == 'refs/heads/main' && vars.VULCAN_COLLECTOR_WRITES == 'enabled') && github.ref || github.sha }}
           fetch-depth: ${{ vars.VULCAN_COLLECTOR_WRITES == 'enabled' && '0' || '1' }}
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
@@ -21,5 +23,6 @@ jobs:
         env:
           VULCAN_COLLECTOR_WRITES: ${{ github.ref == 'refs/heads/main' && vars.VULCAN_COLLECTOR_WRITES }}
           VULCAN_PAGES_DISPATCH_TOKEN: ${{ github.token }}
+          VULCAN_REJECT_STALE_COLLECTION: 'enabled'
         run: |
           bash scripts/commit-collection.sh 'data: headlines (filtered by city and topic)' public/data/{entities.json,health.json,news-audit.json}

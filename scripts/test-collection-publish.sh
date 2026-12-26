@@ -35,3 +35,30 @@ VULCAN_COLLECTOR_WRITES=enabled bash "$here/commit-collection.sh" publish test.j
 VULCAN_COLLECTOR_WRITES=enabled bash "$here/commit-collection.sh" unchanged test.json
 [[ $(wc -l < "$DISPATCH_LOG") == 1 ]]
 printf 'collection dispatch checks passed\n'
+
+# With the snapshot guard, concurrent changes to other paths still compose.
+git clone -qb main "$REMOTE_REPO" "$scratch/second"
+git -C "$scratch/second" config user.name Test
+git -C "$scratch/second" config user.email test@example.invalid
+printf 'independent\n' > "$scratch/second/other.json"
+git -C "$scratch/second" add other.json
+git -C "$scratch/second" commit -qm independent
+git -C "$scratch/second" push -q origin main
+printf 'four\n' > test.json
+VULCAN_REJECT_STALE_COLLECTION=enabled VULCAN_COLLECTOR_WRITES=enabled bash "$here/commit-collection.sh" publish test.json
+[[ $(git --git-dir="$REMOTE_REPO" show refs/heads/main:test.json) == four ]]
+[[ $(git --git-dir="$REMOTE_REPO" show refs/heads/main:other.json) == independent ]]
+
+# A competing snapshot already published on the same path must win, even with rebase retries.
+git -C "$scratch/second" pull -q --ff-only origin main
+printf 'newer\n' > "$scratch/second/test.json"
+git -C "$scratch/second" commit -qam newer
+git -C "$scratch/second" push -q origin main
+printf 'stale\n' > test.json
+if VULCAN_REJECT_STALE_COLLECTION=enabled VULCAN_COLLECTOR_WRITES=enabled bash "$here/commit-collection.sh" stale test.json; then
+  echo 'stale collection was unexpectedly published' >&2
+  exit 1
+fi
+[[ $(git --git-dir="$REMOTE_REPO" show refs/heads/main:test.json) == newer ]]
+[[ $(wc -l < "$DISPATCH_LOG") == 2 ]]
+printf 'collection snapshot concurrency checks passed\n'
