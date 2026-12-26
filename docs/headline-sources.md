@@ -1,0 +1,9 @@
+# Manchetes da home, municípios e Jornal
+
+Os endereços de coleta estão em `scripts/news-sources.json`. O arquivo registra os feeds diretos da Prefeitura de Caldas, Prefeitura de Poços de Caldas, g1 Sul de Minas, Agência Minas, Câmara de Poços de Caldas, Câmara de Santa Rita de Caldas e Ibama. O portal [Últimas Notícias da ANM](https://www.gov.br/anm/pt-br/assuntos/noticias) é uma listagem definida, limitada a quatro páginas dentro da mesma seção. O coletor não abre artigos. Uma mudança de estrutura, HTML no lugar de XML ou perda de todas as datas válidas é um erro, não um feed vazio. Uma página parcialmente legível não apaga itens já obtidos nas páginas anteriores.
+
+A busca complementar usa somente os próprios endpoints RSS do Bing News e Google News, com as consultas por cidade/tema ou por domínio listadas no cadastro, sem navegar por resultados, e sem repetir a mesma URL entre rodadas. O filtro editorial continua exigindo evidência geográfica. Identificar o domínio não depende de texto no parâmetro de uma URL.
+
+[RSS 2.0](https://www.rssboard.org/rss-specification) e [Atom](https://www.rfc-editor.org/rfc/rfc4287) distinguem entradas e datas. O coletor só atribui `published_at` a uma data de publicação; se a fonte só prova o dia, guarda `AAAA-MM-DD` com `published_precision: day`, sem criar hora. `updated` não é publicação. `source.collected_at` continua sendo a data em que o coletor obteve a entrada. Dados existentes não são regravados nesta alteração.
+
+Leitura de até 3 MiB, timeouts por tentativa, novas tentativas limitadas a erros transitórios e redirecionamentos HTTPS somente dentro da mesma origem ou variante canônica com/sem `www`. URL de notícia precisa de HTTP(S); parâmetros comuns de rastreamento não participam da identidade. Fonte direta degradada mantém cópias anteriores. Em busca, a retenção é separada por provedor quando há rejeição ou falha em uma consulta.

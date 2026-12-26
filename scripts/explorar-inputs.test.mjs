@@ -5,7 +5,8 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { csvRows, decodeCsv, fetchPublic, parseReservoirCsv, reservoirSeries, parseClimate, writeJsonAtomic } from './explorar-inputs.mjs'
+import { csvRows, decodeCsv, parseReservoirCsv, reservoirSeries, parseClimate, writeJsonAtomic } from './explorar-inputs.mjs'
+import { fetchPublic } from './public-fetch.mjs'
 
 const header = 'nom_reservatorio;ear_data;ear_reservatorio_percentual'
 const ons = (rows, year = 2027) => parseReservoirCsv(`${header}\n${rows.join('\n')}`, year, `${year}-12-31`)

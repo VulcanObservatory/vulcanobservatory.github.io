@@ -2,7 +2,8 @@
 // Every source is written only if it passes a guard; a failing source keeps its last good file and the run exits non-zero.
 import { appendFileSync, mkdirSync, existsSync, readFileSync } from 'node:fs'
 import { collectionStatus } from './collection-status.mjs'
-import { csvRows, decodeCsv, fetchPublic, parseClimate, parseReservoirCsv, reservoirSeries, writeJsonAtomic } from './explorar-inputs.mjs'
+import { csvRows, decodeCsv, parseClimate, parseReservoirCsv, reservoirSeries, writeJsonAtomic } from './explorar-inputs.mjs'
+import { fetchPublic } from './public-fetch.mjs'
 
 const OUT = 'public/data/explorar'
 mkdirSync(OUT, { recursive: true })

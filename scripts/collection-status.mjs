@@ -1,3 +1,5 @@
+import { headlineId, httpUrl } from './headline-sources.mjs'
+
 // Additive metadata shared by collectors. Legacy dates and fields keep their meaning.
 export function collectionStatus({ attemptedAt, collectedAt = null, status, retained = 0 }) {
   return { schema_version: 1, attempted_at: attemptedAt, collected_at: collectedAt, status, retained_count: retained }
@@ -10,7 +12,7 @@ export function lastCollection(items) {
 }
 
 export function sourceStatus(status) {
-  if (status === 'ok') return 'ok'
+  if (['ok', 'partial', 'empty'].includes(status)) return status
   if (status === 'vazio' || status === 'sem itens recentes') return 'empty'
   if (typeof status === 'string' && status.startsWith('falhou')) return 'failed'
   return 'unknown'
@@ -22,27 +24,45 @@ function titleKey(value) {
 
 export function reconcileHeadlines(previous, current) {
   const oldItems = previous.entities.filter((row) => row.type === 'noticia')
-  const news = [], seenUrls = new Set(), seenTitles = new Set(), counts = new Map()
-  const failed = current.health.filter((row) => sourceStatus(row.status) === 'failed')
-  const choose = (item) => {
+  const news = [], seenUrls = new Set(), seenTitles = new Set(), seenIds = new Set(), counts = new Map()
+  const byUrl = new Map(), byTitle = new Map()
+  for (const item of oldItems) {
+    const link = httpUrl(item.url)
     const title = titleKey(item.title ?? item.name)
-    if (!title || !item.url || seenUrls.has(item.url) || seenTitles.has(title)) return false
-    seenUrls.add(item.url); seenTitles.add(title); news.push(item); return true
+    if (link && !byUrl.has(link)) byUrl.set(link, item)
+    if (title && !byTitle.has(title)) byTitle.set(title, item)
   }
-  for (const item of current.items) choose(item)
+  const degraded = current.health.filter((row) => ['failed', 'partial'].includes(sourceStatus(row.status)))
+  const affected = current.health.filter((row) => ['failed', 'partial', 'empty'].includes(sourceStatus(row.status)))
+  const choose = (item, currentItem = false) => {
+    const rawTitle = item.title ?? item.name
+    const title = titleKey(rawTitle)
+    const link = httpUrl(item.url)
+    if (!title || !link || seenUrls.has(link) || seenTitles.has(title)) return false
+    let chosen = item
+    if (currentItem) {
+      const oldId = (byUrl.get(link) ?? byTitle.get(title))?.id
+      const id = [oldId, item.id].find((value) => value && !seenIds.has(value)) ?? headlineId(rawTitle, link)
+      chosen = { ...item, id }
+    }
+    if (chosen.id) seenIds.add(chosen.id)
+    seenUrls.add(link); seenTitles.add(title); news.push(chosen); return true
+  }
+  for (const item of current.items) choose(item, true)
   const fresh = news.length
-  const searchQueryFailed = current.audit.searches?.some((row) => row.error)
+  const searchFailures = new Set((current.audit.searches ?? []).filter((row) => row.error || row.rejected).map((row) => row.engine))
+  const searchQueryFailed = searchFailures.size > 0
   for (const item of oldItems) {
     const source = item.source ?? {}
-    const reason = failed.find((s) => (s.url && s.url === source.url) || (!source.url && s.name === source.name))
-    const searchFailed = ['google', 'bing'].includes(source.via) && searchQueryFailed
+    const reason = affected.find((s) => (s.url && s.url === source.url) || (!source.url && s.name === source.name))
+    const searchFailed = searchFailures.has(source.via)
     if ((!fresh || reason || searchFailed) && choose(item)) {
       const id = reason?.id ?? (searchFailed ? 'news-search' : null)
       if (id) counts.set(id, (counts.get(id) ?? 0) + 1)
     }
   }
   const retained = news.length - fresh
-  const status = !fresh ? (failed.length || searchQueryFailed ? 'failed' : 'empty') : (failed.length || searchQueryFailed ? 'partial' : 'ok')
+  const status = !fresh ? (degraded.length || searchQueryFailed ? 'failed' : 'empty') : (degraded.length || searchQueryFailed ? 'partial' : 'ok')
   const attempted = current.audit.generated_at
   const metadata = collectionStatus({ attemptedAt: attempted, collectedAt: fresh ? attempted : (previous.news_collection?.collected_at ?? lastCollection(oldItems)), status, retained })
   const health = current.health.map((source) => {
