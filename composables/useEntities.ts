@@ -1,6 +1,6 @@
 export type Entity = {
   id: string; type: string; name: string; city: string; lat?: number; lon?: number
-  source: { name: string; url: string; license?: string; collected_at: string }
+  source: { name: string; url: string; license?: string; collected_at: string; via?: string }
   verified: boolean; tags?: Record<string, string>; title?: string; url?: string; published_at?: string
   cover?: string; featured_rank?: number | null; description?: string
 }

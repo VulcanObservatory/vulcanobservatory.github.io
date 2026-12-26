@@ -5,6 +5,7 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
 import { fetchPublic } from './public-fetch.mjs'
 import { scoreItem, decide } from './news-filter.mjs'
+import { headlineNoise } from '../utils/headlineNoise.mjs'
 import { reconcileHeadlines } from './collection-status.mjs'
 import { headlineId, officialDomain, ploneHeadlines, readHeadlineFeed } from './headline-sources.mjs'
 
@@ -93,13 +94,15 @@ export async function collectNews() {
   const consider = (c, wide, city = false) => {
     const published = Date.parse(c.published_at)
     if (!Number.isFinite(published) || published < maxAge || published > Date.now() + 864e5) return
+    const noise = headlineNoise(c)
+    if (noise) { if (!wide) rejected.push({ title: c.title, source: c.source, date: c.published_at.slice(0, 10), score: 0, reason: noise, url: c.link }); return }
     const key = normTitle(c.title)
     if (seen.has(key)) return
     const s = scoreItem({ title: c.title, snippet: c.snippet, municipal: c.municipal })
     const d = decide(s, { wide, city })
     if (!d.keep) { if (!wide) rejected.push({ title: c.title, source: c.source, date: c.published_at.slice(0, 10), score: Math.round(s.score * 10) / 10, reason: d.reason, url: c.link }); return }
     seen.set(key, true)
-    kept.push({ id: headlineId(c.title, c.link), type: 'noticia', name: c.title, title: c.title, url: c.link, published_at: c.published_at, published_precision: c.published_precision, city: s.primary, cities: s.cities, temas: s.themes, score: Math.round(s.score * 10) / 10, tier: d.tier, verified: false, source: { name: c.source, url: c.feed_url ?? c.link, collected_at: now, via: c.via } })
+    kept.push({ id: headlineId(c.title, c.link), type: 'noticia', name: c.title, title: c.title, url: c.link, published_at: c.published_at, published_precision: c.published_precision, date_basis: ['google', 'bing'].includes(c.via) ? 'syndication' : 'published', city: s.primary, cities: s.cities, temas: s.themes, score: Math.round(s.score * 10) / 10, tier: d.tier, verified: false, source: { name: c.source, url: c.feed_url ?? c.link, collected_at: now, via: c.via } })
   }
   // Round 1
   const annotate = (items) => {

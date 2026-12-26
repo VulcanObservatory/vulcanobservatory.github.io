@@ -1,4 +1,5 @@
 import { headlineId, httpUrl } from './headline-sources.mjs'
+import { headlineNoise } from '../utils/headlineNoise.mjs'
 
 // Additive metadata shared by collectors. Legacy dates and fields keep their meaning.
 export function collectionStatus({ attemptedAt, collectedAt = null, status, retained = 0 }) {
@@ -35,6 +36,7 @@ export function reconcileHeadlines(previous, current) {
   const degraded = current.health.filter((row) => ['failed', 'partial'].includes(sourceStatus(row.status)))
   const affected = current.health.filter((row) => ['failed', 'partial', 'empty'].includes(sourceStatus(row.status)))
   const choose = (item, currentItem = false) => {
+    if (headlineNoise(item)) return false
     const rawTitle = item.title ?? item.name
     const title = titleKey(rawTitle)
     const link = httpUrl(item.url)
