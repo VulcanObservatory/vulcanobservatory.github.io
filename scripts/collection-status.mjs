@@ -73,7 +73,7 @@ export function reconcileHeadlines(previous, current) {
   return { news, metadata, health, fresh }
 }
 
-export function municipalBlock({ id, mode, previous, at, data, error, checked = true, partial = false }) {
+export function municipalBlock({ id, mode, previous, at, data, error, checked = true, partial = false, retained: retainedCount = 0 }) {
   const retained = !!previous
   // Do not infer remote collection for an older reference or composite's legacy fetched_at.
   const priorCollected = previous?.collection?.collected_at ?? (mode === 'remote' ? previous?.fetched_at ?? null : null)
@@ -86,8 +86,8 @@ export function municipalBlock({ id, mode, previous, at, data, error, checked = 
   if (data === null) return { block: undefined, status: statusRecord('not_applicable', { ok: true, skipped: true }, null) }
   const state = partial ? 'partial' : mode === 'reference' ? 'reference' : 'ok'
   const collectedAt = mode === 'remote' ? at : null
-  const status = statusRecord(state, { ok: true }, collectedAt)
-  return { block: { fetched_at: at, ...data, collection: { ...collectionStatus({ attemptedAt: at, collectedAt, status: state }), mode, generated_at: at } }, status }
+  const status = statusRecord(state, { ok: true }, collectedAt, retainedCount)
+  return { block: { fetched_at: at, ...data, collection: { ...collectionStatus({ attemptedAt: at, collectedAt, status: state, retained: retainedCount }), mode, generated_at: at } }, status }
 }
 
 export function reconcileMunicipalTables(data, previous, at) {
