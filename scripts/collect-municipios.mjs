@@ -6,6 +6,7 @@ import { gunzipSync } from 'node:zlib'
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
 import { decodeEntities, parseFeed, isExcluded } from './lib.mjs'
 import { mapsForCity, writeChecked, applyEditor } from './gmaps-merge.mjs'
+import { municipalBlock, reconcileMunicipalTables } from './collection-status.mjs'
 
 const OUT = 'public/data/municipios'
 const UA = 'VulcanObservatoryBot/0.3 (+https://github.com/guardioesdaterra/Vulcan-Observatory; contato via repositorio)'
@@ -181,6 +182,7 @@ async function camara(c) {
   return out
 }
 async function culture(c, ctx) {
+  if (ctx.placesUnavailable) throw new Error('places API did not confirm the cultural places dataset')
   const rows = ctx.places.filter((p) => (p.city === c.name || (c.alias && p.city === c.alias)) && !isExcluded(p.name, p.url ?? p.sources?.[0]?.url) && !/sem nome/i.test(p.name || '') && String(p.name || '').trim())
   const kinds = {}
   for (const p of rows) kinds[p.kind] = (kinds[p.kind] ?? 0) + 1
@@ -439,13 +441,24 @@ async function news(c, ctx) {
 }
 
 // ---------- run ----------
-const ctx = { places: [], entities: [], news: [], cnuc: null }
-try { ctx.places = (await get(`${WORKER}/api/places`)).places } catch (e) { console.error('places API:', e.message); if (existsSync(OUT + '/_places.json')) ctx.places = JSON.parse(readFileSync(OUT + '/_places.json', 'utf8')) }
-if (ctx.places.length) writeFileSync(OUT + '/_places.json', JSON.stringify(ctx.places))
+const ctx = { places: [], placesUnavailable: false, entities: [], news: [], cnuc: null }
+try {
+  const places = (await get(`${WORKER}/api/places`)).places
+  if (!Array.isArray(places)) throw new Error('places API response did not contain a list')
+  ctx.places = places
+} catch (e) {
+  ctx.placesUnavailable = true
+  console.error('places API:', e.message)
+  if (existsSync(OUT + '/_places.json')) ctx.places = JSON.parse(readFileSync(OUT + '/_places.json', 'utf8'))
+}
+// A cached places list may help other composite blocks but is not a fresh source.
+if (!ctx.placesUnavailable && ctx.places.length) writeFileSync(OUT + '/_places.json', JSON.stringify(ctx.places))
 if (existsSync('public/data/entities.json')) ctx.entities = JSON.parse(readFileSync('public/data/entities.json', 'utf8')).entities
 for (const f of ['public/data/news.json', 'public/data/noticias.json']) if (existsSync(f)) { const j = JSON.parse(readFileSync(f, 'utf8')); ctx.news = j.items ?? j.entities ?? (Array.isArray(j) ? j : []); break }
 
 const BLOCKS = [['wikipedia', wikipedia], ['wikidata', wikidata], ['photos', photos], ['inat', inat], ['camara', camara], ['culture', culture], ['munic', munic], ['pnab', pnab], ['osm', overpass], ['wikisections', wikisections], ['ibge', ibge], ['heritage', heritage], ['spots', spots], ['geopark', geopark], ['osmplaces', osmplaces], ['falls', falls], ['gmapsplaces', gmapsplaces], ['visit', visit], ['cnuc', cnuc], ['news', news]]
+const references = new Set(['pnab', 'heritage', 'spots', 'geopark'])
+const composite = new Set(['news', 'falls', 'gmapsplaces', 'visit'])
 const index = { generated_at: now, cities: [] }
 let failed = 0
 for (const c of CITIES) {
@@ -454,9 +467,27 @@ for (const c of CITIES) {
   const prev = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { blocks: {} }
   const doc = { slug: c.slug, name: c.name, uf: c.uf, ibge: c.ibge, lat: c.lat, lon: c.lon, generated_at: now, blocks: {}, status: [] }
   for (const [id, fn] of BLOCKS) {
-    if (onlyBlocks.length && !onlyBlocks.includes(id)) { if (prev.blocks?.[id]) doc.blocks[id] = prev.blocks[id]; doc.status.push({ id, ok: true, kept: true }); continue }
-    try { const r = await fn(c, ctx); if (r === null) { doc.status.push({ id, ok: true, skipped: true }); continue } doc.blocks[id] = { fetched_at: now, ...r }; doc.status.push({ id, ok: true }) }
-    catch (e) { failed++; console.error(`FAIL ${c.slug}/${id}: ${e.message}`); if (prev.blocks?.[id]) doc.blocks[id] = { ...prev.blocks[id], stale: true }; doc.status.push({ id, ok: false, error: String(e.message).slice(0, 160), kept_previous: !!prev.blocks?.[id] }) }
+    const previous = prev.blocks?.[id]
+    const mode = references.has(id) || (id === 'camara' && c.camara?.kind === 'link') ? 'reference' : composite.has(id) ? 'composite' : 'remote'
+    const context = { id, mode, previous, at: now }
+    const checked = !onlyBlocks.length || onlyBlocks.includes(id)
+    let outcome
+    if (!checked) outcome = municipalBlock({ ...context, checked: false })
+    else {
+      try {
+        let data = await fn(c, ctx)
+        const partial = (id === 'munic' && data?.items?.some((row) => row.error)) || (id === 'falls' && ctx.placesUnavailable)
+        if (id === 'munic' && data?.items?.length && data.items.every((row) => row.error)) throw new Error('IBGE MUNIC: no table could be confirmed')
+        if (id === 'munic' && data?.items) data = reconcileMunicipalTables(data, previous, now)
+        outcome = municipalBlock({ ...context, data, partial })
+      } catch (error) {
+        failed++; console.error(`FAIL ${c.slug}/${id}: ${error.message}`)
+        outcome = municipalBlock({ ...context, error })
+      }
+    }
+    if (outcome.block) doc.blocks[id] = outcome.block
+    doc.status.push(outcome.status)
+    if (!checked) continue
     await sleep(250)
   }
   applyEditor(doc)

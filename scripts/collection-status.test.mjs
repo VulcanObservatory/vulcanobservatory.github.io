@@ -42,3 +42,37 @@ test('search failure keeps search-sourced articles, not a fresh timestamp on a r
   assert.equal(out.health[0].retained_count, 1)
   assert.equal(out.news[1].source.collected_at, last)
 })
+
+test('municipal metadata distinguishes reference, remote, skipped, and failed retention', async () => {
+  const { municipalBlock } = await import('./collection-status.mjs')
+  const prior = { fetched_at: last, title: 'Previous' }
+  const reference = municipalBlock({ id: 'geopark', mode: 'reference', previous: prior, at: now, data: { title: 'Reference' } })
+  assert.equal(reference.block.collection.collected_at, null)
+  assert.equal(reference.block.collection.generated_at, now)
+  assert.equal(reference.status.status, 'reference')
+  const copy = municipalBlock({ id: 'wikipedia', mode: 'remote', previous: prior, at: now, checked: false })
+  assert.equal(copy.block, prior)
+  assert.equal(copy.status.attempted_at, null)
+  assert.equal(copy.status.collected_at, last)
+  const error = municipalBlock({ id: 'wikipedia', mode: 'remote', previous: prior, at: now, error: new Error('synthetic timeout') })
+  assert.equal(error.block.fetched_at, last)
+  assert.equal(error.block.stale, true)
+  assert.equal(error.status.collected_at, last)
+  assert.equal(error.status.attempted_at, now)
+  const updated = municipalBlock({ id: 'wikipedia', mode: 'remote', previous: prior, at: now, data: {} })
+  assert.equal(updated.block.collection.collected_at, now)
+  const skipped = municipalBlock({ id: 'geopark', mode: 'reference', previous: prior, at: now, data: null })
+  assert.equal(skipped.status.status, 'not_applicable')
+  assert.equal(skipped.block, undefined)
+})
+
+test('an incomplete MUNIC refresh does not erase confirmed data of the failed table', async () => {
+  const { reconcileMunicipalTables } = await import('./collection-status.mjs')
+  const before = { fetched_at: last, items: [{ table: 1, answers: ['old'] }] }
+  const out = reconcileMunicipalTables({ items: [{ table: 1, error: 'timeout' }, { table: 2, answers: ['new'] }, { table: 3, error: 'timeout' }] }, before, now)
+  assert.deepEqual(out.items, [
+    { table: 1, answers: ['old'], stale: true, collected_at: last },
+    { table: 2, answers: ['new'], collected_at: now },
+    { table: 3, error: 'timeout' },
+  ])
+})

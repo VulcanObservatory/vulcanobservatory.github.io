@@ -52,3 +52,30 @@ export function reconcileHeadlines(previous, current) {
   })
   return { news, metadata, health, fresh }
 }
+
+export function municipalBlock({ id, mode, previous, at, data, error, checked = true, partial = false }) {
+  const retained = !!previous
+  // Do not infer remote collection for an older reference or composite's legacy fetched_at.
+  const priorCollected = previous?.collection?.collected_at ?? (mode === 'remote' ? previous?.fetched_at ?? null : null)
+  const statusRecord = (status, legacy, collectedAt = priorCollected, kept = 0) => ({
+    id, ...legacy, mode,
+    ...collectionStatus({ attemptedAt: checked ? at : null, collectedAt, status, retained: kept }),
+  })
+  if (!checked) return { block: previous, status: statusRecord('not_checked', { ok: true, kept: true }, priorCollected, Number(retained)) }
+  if (error) return { block: retained ? { ...previous, stale: true } : undefined, status: statusRecord('failed', { ok: false, error: String(error.message ?? error).slice(0, 160), kept_previous: retained }, priorCollected, Number(retained)) }
+  if (data === null) return { block: undefined, status: statusRecord('not_applicable', { ok: true, skipped: true }, null) }
+  const state = partial ? 'partial' : mode === 'reference' ? 'reference' : 'ok'
+  const collectedAt = mode === 'remote' ? at : null
+  const status = statusRecord(state, { ok: true }, collectedAt)
+  return { block: { fetched_at: at, ...data, collection: { ...collectionStatus({ attemptedAt: at, collectedAt, status: state }), mode, generated_at: at } }, status }
+}
+
+export function reconcileMunicipalTables(data, previous, at) {
+  const byTable = new Map((previous?.items ?? []).filter((row) => !row.error).map((row) => [row.table, row]))
+  return { ...data, items: data.items.map((row) => {
+    if (!row.error) return { ...row, collected_at: at }
+    const old = byTable.get(row.table)
+    if (!old) return row
+    return { ...old, stale: true, collected_at: old.collected_at ?? previous.collection?.collected_at ?? previous.fetched_at ?? null }
+  }) }
+}

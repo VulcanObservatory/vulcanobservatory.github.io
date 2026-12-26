@@ -18,7 +18,7 @@ function items(doc) {
   for (const s of B.inat?.top ?? []) add('species', String(s.name), s.common || s.name, s.url, null, { scientific: s.name, count: s.count, photo: s.photo, photo_credit: s.photo_credit, place: B.inat.place }, 'inaturalist', 'CC0/CC BY-NC (por observador)', s.url, at('inat'))
   if (B.inat) add('summary', 'inaturalist', 'iNaturalist', B.inat.url, null, { species_total: B.inat.species_total, observations_total: B.inat.observations_total, by_group: B.inat.by_group, grade: 'research' }, 'inaturalist', null, B.inat.url, at('inat'))
   for (const l of B.pnab?.links ?? []) add('pnab', h(l.url), l.status, l.url, null, {}, 'pnab_links', null, l.url, at('pnab'))
-  for (const m of B.munic?.items ?? []) if (!m.error) add('munic', String(m.table), m.label, m.url, null, { year: m.year, answers: m.answers }, 'ibge_munic', null, m.url, at('munic'))
+  for (const m of B.munic?.items ?? []) if (!m.error) add('munic', String(m.table), m.label, m.url, null, { year: m.year, answers: m.answers }, 'ibge_munic', null, m.url, m.collected_at ?? at('munic'))
   for (const u of B.cnuc?.items ?? []) add('protected', 'cnuc:' + h(u.name), u.name, B.cnuc.source_url, null, u, 'mma_cnuc', 'CC-BY', B.cnuc.source_url, at('cnuc'))
   if (B.ibge?.population) add('summary', 'ibge', 'IBGE', B.ibge.url, null, { population: B.ibge.population, estimate: B.ibge.estimate, area_km2: B.ibge.area_km2, density: B.ibge.density }, 'ibge_sidra', null, B.ibge.url, at('ibge'))
   for (const w of B.wikisections?.items ?? []) add('summary', 'wikisec:' + h(w.url), w.title, w.url, null, { text: w.text, article: B.wikisections.article, license: B.wikisections.license, photo: w.photo ?? undefined }, 'wikipedia', 'CC BY-SA 4.0', w.url, at('wikisections'))
