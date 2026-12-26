@@ -314,8 +314,8 @@
             <span class="mono mp-jk">{{ t(i.kind === 'weekly' ? 'Semanal' : 'Mensal') }} · nº {{ i.number }}</span>
             <b>{{ i.label }}</b>
             <span class="mp-jb">
-              <a class="mono" :href="base + 'jornal/cidades/' + slug + '/' + i.file" target="_blank" rel="noopener">{{ t('Ler PDF') }}</a>
-              <a class="mono" :href="base + 'jornal/cidades/' + slug + '/' + i.html" target="_blank" rel="noopener">{{ t('Ler na web') }}</a>
+              <a v-if="journalEditionLinks(base, i, slug).pdf" class="mono" :href="journalEditionLinks(base, i, slug).pdf ?? undefined" target="_blank" rel="noopener">{{ t('Ler PDF') }}</a>
+              <a v-if="journalEditionLinks(base, i, slug).html" class="mono" :href="journalEditionLinks(base, i, slug).html ?? undefined" target="_blank" rel="noopener">{{ t('Ler na web') }}</a>
             </span>
           </li>
         </VoGlassList>
@@ -337,6 +337,7 @@
 </template>
 
 <script setup lang="ts">
+import { journalEditionLinks } from '~/utils/journalEditionLinks.mjs'
 import { dataFreshness } from '~/utils/dataFreshness.mjs'
 import { placeProfileLink } from '~/composables/culturalAgentRoutes'
 const navEl = ref<HTMLElement | null>(null), stuck = ref(false), active = ref('')

@@ -27,8 +27,8 @@
           <p v-if="i.diff" class="jn-s">{{ summary(i) }}</p>
           <p class="mono jn-d">{{ i.pages }} {{ t('páginas') }} · {{ size(i.bytes) }}</p>
           <div class="jn-a">
-            <a class="btn" :href="pdf(i)" target="_blank" rel="noopener">{{ t('Ler PDF') }}</a>
-            <a class="btn" :href="pdf(i)" download>{{ t('Baixar') }}</a>
+            <a class="btn" :href="pdf(i)" target="_blank" rel="noopener">{{ journalEditionLinks(base, i).externalPdf ? L('Ler PDF no arquivo oficial', 'Read PDF in the official archive') : t('Ler PDF') }}</a>
+            <a v-if="!journalEditionLinks(base, i).externalPdf" class="btn" :href="pdf(i)" download>{{ t('Baixar') }}</a>
           </div>
         </div>
       </li>
@@ -64,6 +64,7 @@
 </template>
 
 <script setup lang="ts">
+import { journalEditionLinks } from '~/utils/journalEditionLinks.mjs'
 type Issue = { id: string; kind: 'weekly' | 'monthly'; number: number; label: string; start: string; end: string; complete: boolean; data_as_of?: string; pages: number; file: string; bytes: number; cover?: string; headline_metrics?: { processos?: number; terras_raras?: number; noticias?: number }; diff?: { processos_novos: number; processos_saidas: number; fase_mudou: number; noticias_novas: number } }
 const { t, locale } = useLocale()
 const L = (pt: string, en: string) => locale.value === 'en' ? en : pt
@@ -105,9 +106,8 @@ async function loadCityEditions() {
   } catch { cstate.value = 'error' }
 }
 onMounted(() => { void loadRegional(); void loadCityEditions() })
-const externalArchive = (i: Pick<CIssue, 'kind' | 'end'>, city?: string) => i.kind === 'monthly' && i.end === '2026-11-30' && (!city || ['pocos-de-caldas', 'aguas-da-prata'].includes(city)) ? 'https://vulcao.org/' : base
-const cpdf = (c: Pick<CCity, 'slug'>, i: CIssue) => `${externalArchive(i, c.slug)}jornal/cidades/${c.slug}/${i.file}`
-const chtml = (c: Pick<CCity, 'slug'>, i: CIssue) => `${base}jornal/cidades/${c.slug}/${i.html}`
+const cpdf = (c: Pick<CCity, 'slug'>, i: CIssue) => journalEditionLinks(base, i, c.slug).pdf ?? undefined
+const chtml = (c: Pick<CCity, 'slug'>, i: CIssue) => journalEditionLinks(base, i, c.slug).html ?? undefined
 const list = computed(() => issues.value.filter((i) => kind.value === 'all' || i.kind === kind.value))
 const asOf = computed(() => { const d = issues.value[0]?.data_as_of; return d ? dd(d) : '' })
 const loc = () => (locale.value === 'en' ? 'en-US' : 'pt-BR')
@@ -115,7 +115,7 @@ const dd = (s: string) => new Date(s + 'T12:00:00').toLocaleDateString(loc(), { 
 const range = (i: Issue) => `${dd(i.start)} – ${dd(i.end)}`
 const fmt = (n?: number) => (n == null ? '-' : n.toLocaleString(loc()))
 const size = (b: number) => (b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB')
-const pdf = (i: Issue) => `${externalArchive(i)}jornal/${i.file}`
+const pdf = (i: Issue) => journalEditionLinks(base, i).pdf ?? undefined
 const summary = (i: Issue) => { const d = i.diff!; const p = locale.value === 'en'
   return p ? `${d.processos_novos} new and ${d.processos_saidas} removed mining processes, ${d.fase_mudou} phase changes, ${d.noticias_novas} new news items.` : `${d.processos_novos} processos novos e ${d.processos_saidas} que saíram, ${d.fase_mudou} mudanças de fase, ${d.noticias_novas} notícias novas.` }
 </script>
