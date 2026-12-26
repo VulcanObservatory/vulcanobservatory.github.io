@@ -19,7 +19,9 @@ const CITIES = [
 ]
 const now = new Date().toISOString()
 const failures = []
-const only = process.argv.slice(2)
+const flags = process.argv.slice(2)
+const scheduled = flags.includes('--scheduled')
+const only = flags.filter((arg) => arg !== '--scheduled')
 
 async function get(url, as = 'text') {
   const r = await fetch(url, { headers: { 'user-agent': 'vulcan-observatory-collector (github.com/guardioesdaterra/Vulcan-Observatory)' }, signal: AbortSignal.timeout(90000) })
@@ -41,7 +43,24 @@ async function run(name, fn) {
   try { await fn() } catch (e) { failures.push(name); console.error(`FAIL ${name}: ${e.message}`) }
 }
 
+const CNUC_CATALOG = 'https://dados.mma.gov.br/dataset/unidadesdeconservacao'
+function reference(name, validate) {
+  const doc = JSON.parse(readFileSync(`${OUT}/${name}.json`, 'utf8'))
+  if (!doc.fetched_at || !Number.isFinite(Date.parse(doc.fetched_at)) || !validate(doc)) {
+    throw new Error(`${name}: saved reference did not pass validation; run with a reference refresh`)
+  }
+  console.log(`validated frozen ${name} reference dated ${doc.fetched_at}; not refreshed by the daily job`)
+}
+
 await run('populacao', async () => {
+  if (scheduled) {
+    reference('populacao', (doc) => {
+      if (doc.period !== '2022' || !Array.isArray(doc.items) || doc.items.length !== CITIES.length) return false
+      const byCode = new Map(doc.items.map((row) => [row.ibge, row]))
+      return CITIES.every(([city, code]) => byCode.get(code)?.city === city && Number.isInteger(byCode.get(code).population) && byCode.get(code).population > 0)
+    })
+    return
+  }
   const codes = CITIES.map((city) => city[1]).join(',')
   const url = `https://servicodados.ibge.gov.br/api/v3/agregados/4714/periodos/2022/variaveis/93?localidades=${encodeURIComponent(`N6[${codes}]`)}`
   const table = await get(url, 'json')
@@ -73,6 +92,10 @@ await run('reservatorios', async () => {
 })
 
 await run('unidades', async () => {
+  if (scheduled) {
+    reference('unidades', (doc) => doc.source_url === CNUC_CATALOG && doc.source.includes('março de 2026') && Array.isArray(doc.items) && doc.items.length > 0 && doc.items.every((row) => ['name', 'category', 'uf', 'municipalities'].every((key) => typeof row[key] === 'string' && row[key].trim().length > 0)))
+    return
+  }
   const url = 'https://dados.mma.gov.br/dataset/44b6dc8a-dc82-4a84-8d95-1b0da7c85dac/resource/bab6d474-d38d-457c-9092-755f23ebdc76/download/cnuc_2026_03_atualizado.csv'
   // Keep HTTPS verification on and retry only transient errors. The MMA CSV is several megabytes.
   const { stdout } = await fetchDataset('curl', ['--fail', '--silent', '--show-error', '--location', '--proto', '=https', '--proto-redir', '=https', '--connect-timeout', '15', '--max-time', '65', '--retry', '2', '--retry-max-time', '180', url], { encoding: 'buffer', maxBuffer: 12 * 1024 * 1024, timeout: 185_000 })
@@ -91,7 +114,7 @@ await run('unidades', async () => {
   const names = CITIES.map(([n, , uf]) => `${norm(n)} (${uf})`)
   const items = rows.slice(1).filter((r) => r[cols.muni] && names.some((n) => norm(r[cols.muni]).split(' - ').map((x) => x.trim()).includes(n)))
     .map((r) => ({ name: r[cols.name], sphere: r[cols.esfera], category: r[cols.cat], uf: r[cols.uf], year: +r[cols.year] || null, act: r[cols.ato], municipalities: r[cols.muni] }))
-  save('unidades', { source: 'MMA, Cadastro Nacional de Unidades de Conservação (CNUC), atualização de março de 2026 (CC-BY)', source_url: 'https://dados.mma.gov.br/dataset/unidadesdeconservacao', note: 'Lista por município. Não inclui polígonos.', items }, 1)
+  save('unidades', { source: 'MMA, Cadastro Nacional de Unidades de Conservação (CNUC), atualização de março de 2026 (CC-BY)', source_url: CNUC_CATALOG, note: 'Lista por município. Não inclui polígonos.', items }, 1)
 })
 
 await run('clima', async () => {

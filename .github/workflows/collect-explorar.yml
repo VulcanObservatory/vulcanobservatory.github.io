@@ -2,6 +2,11 @@ name: Collect Explorar data
 on:
   schedule: [{ cron: '41 6 * * *' }]
   workflow_dispatch:
+    inputs:
+      refresh_reference_sources:
+        description: 'Re-fetch the frozen 2022 IBGE and March 2026 MMA references instead of checking stored copies'
+        type: boolean
+        default: false
 permissions: { contents: write }
 jobs:
   collect:
@@ -14,7 +19,14 @@ jobs:
         with: { node-version: 22 }
       # Exits non-zero (and keeps the last good JSON) when a source fails its guard.
       - name: Collect
-        run: node scripts/collect-explorar.mjs
+        env:
+          REFRESH_REFERENCE_SOURCES: ${{ inputs.refresh_reference_sources || false }}
+        run: |
+          if [[ "$REFRESH_REFERENCE_SOURCES" == 'true' ]]; then
+            node scripts/collect-explorar.mjs
+          else
+            node scripts/collect-explorar.mjs --scheduled
+          fi
       - name: Validate and commit generated data
         env:
           VULCAN_COLLECTOR_WRITES: ${{ github.ref == 'refs/heads/main' && vars.VULCAN_COLLECTOR_WRITES }}
