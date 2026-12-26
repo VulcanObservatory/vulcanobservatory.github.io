@@ -3,10 +3,14 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  repository_dispatch:
+    types: [vulcan-public-data-updated]
 permissions: { contents: read, pages: write, id-token: write }
 concurrency: { group: 'pages-${{ github.ref }}', cancel-in-progress: true }
 jobs:
   build:
+    # Dispatch builds the default branch, never a ref from the event payload.
+    if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

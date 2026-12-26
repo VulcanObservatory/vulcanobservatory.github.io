@@ -19,5 +19,6 @@ jobs:
       - name: Validate and commit generated data
         env:
           VULCAN_COLLECTOR_WRITES: ${{ github.ref == 'refs/heads/main' && vars.VULCAN_COLLECTOR_WRITES }}
+          VULCAN_PAGES_DISPATCH_TOKEN: ${{ github.token }}
         run: |
           bash scripts/commit-collection.sh 'data: institutional collection' public/data/institucional.json

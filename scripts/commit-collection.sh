@@ -21,7 +21,16 @@ for attempt in 1 2 3 4 5; do
     echo 'Collection commit could not be replayed cleanly.' >&2
     exit 1
   fi
-  if git push origin "HEAD:refs/heads/$GITHUB_REF_NAME"; then exit 0; fi
+  if git push origin "HEAD:refs/heads/$GITHUB_REF_NAME"; then
+    # GITHUB_TOKEN pushes do not emit a new Pages workflow run. Dispatch only
+    # after a confirmed main update, using the repository token where supplied.
+    if [[ $GITHUB_REF_NAME == main && -n ${VULCAN_PAGES_DISPATCH_TOKEN:-} ]]; then
+      : "${GITHUB_REPOSITORY:?Repository name required for Pages dispatch}"
+      GH_TOKEN="$VULCAN_PAGES_DISPATCH_TOKEN" gh api --method POST \
+        "repos/$GITHUB_REPOSITORY/dispatches" -f event_type=vulcan-public-data-updated
+    fi
+    exit 0
+  fi
   if (( attempt < 5 )); then sleep "$((attempt * 5))"; fi
 done
 echo 'Collection push did not complete after five attempts.' >&2
