@@ -76,3 +76,16 @@ test('an incomplete MUNIC refresh does not erase confirmed data of the failed ta
     { table: 3, error: 'timeout' },
   ])
 })
+
+test('institutional outages retain the right INB source and do not treat lastmod as published', async () => {
+  const { reconcileInstitutional, institutionalDates } = await import('./collection-status.mjs')
+  const dam = { org: 'INB', topic: 'barragens', url: 'https://example.invalid/dam', source: { collected_at: last } }
+  const successful = { org: 'INB', topic: 'unidade de Caldas', url: 'https://example.invalid/old-news' }
+  const fresh = { org: 'INB', source_id: 'inb-noticias', url: 'https://example.invalid/new-news' }
+  const r = reconcileInstitutional([dam, successful], [fresh], [{ id: 'inb-barragem-caldas', status: 'falhou' }, { id: 'inb-noticias', status: 'ok' }], now)
+  assert.deepEqual(r.merged, [fresh, { ...dam, source_id: 'inb-barragem-caldas', retained: true }])
+  assert.equal(r.metadata.status, 'partial')
+  assert.equal(r.metadata.retained_count, 1)
+  assert.equal(institutionalDates('2026-03-14', 'updated').published_at, null)
+  assert.equal(institutionalDates('2026-03-14', 'published').published_at, '2026-03-14')
+})

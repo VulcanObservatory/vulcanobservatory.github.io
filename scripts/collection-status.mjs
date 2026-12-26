@@ -79,3 +79,31 @@ export function reconcileMunicipalTables(data, previous, at) {
     return { ...old, stale: true, collected_at: old.collected_at ?? previous.collection?.collected_at ?? previous.fetched_at ?? null }
   }) }
 }
+
+export function institutionalDates(date, basis) {
+  return { date, date_basis: basis, published_at: basis === 'published' ? date : null }
+}
+
+export function institutionalSource(row) {
+  if (row.source_id) return row.source_id
+  if (row.org === 'INB' && row.topic === 'barragens') return 'inb-barragem-caldas'
+  return { INB: 'inb-noticias', CNEN: 'cnen', ANSN: 'ansn', 'IRD/CNEN': 'ird', 'LAPOC/CNEN': row.kind === 'relatorio' ? 'lapoc-relatorios' : 'lapoc', Ibama: 'ibama' }[row.org]
+}
+
+export function reconcileInstitutional(previous, fresh, sources, now) {
+  const ok = new Set(sources.filter((row) => sourceStatus(row.status) !== 'failed').map((row) => row.id))
+  const known = new Set(fresh.map((row) => row.url))
+  const merged = [...fresh]
+  for (const row of previous) {
+    const id = institutionalSource(row)
+    if (!known.has(row.url) && !ok.has(id)) {
+      merged.push({ ...row, ...(id ? { source_id: id } : {}), retained: true })
+      known.add(row.url)
+    }
+  }
+  const hasFailure = sources.some((row) => sourceStatus(row.status) === 'failed')
+  return {
+    merged,
+    metadata: collectionStatus({ attemptedAt: now, collectedAt: fresh.length ? now : lastCollection(merged), status: hasFailure ? fresh.length ? 'partial' : 'failed' : fresh.length ? 'ok' : 'empty', retained: merged.length - fresh.length }),
+  }
+}

@@ -4,9 +4,11 @@
 import { writeFileSync, readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { UA } from './lib.mjs'
+import { institutionalDates, institutionalSource, reconcileInstitutional, sourceStatus } from './collection-status.mjs'
 
 const OUT = 'public/data/institucional.json'
-const today = new Date().toISOString().slice(0, 10)
+const now = new Date().toISOString()
+const today = now.slice(0, 10)
 // Only items about the Caldas plateau sites: other INB units (Caetité, Resende) and national news are left out.
 const KEY = /caldas|pocos|udc|lapoc|torta|terras-raras|ribeirao-das-antas/i
 const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
@@ -15,7 +17,7 @@ const iso = (d) => { const m = String(d || '').match(/(\d{2})\/(\d{2})\/(\d{4})/
 const get = async (u, o = {}) => { const r = await fetch(u, { headers: { 'user-agent': 'Mozilla/5.0 ' + UA }, signal: AbortSignal.timeout(25000), redirect: 'follow' }); if (!r.ok) throw new Error(u + ' ' + r.status); return o.buf ? Buffer.from(await r.arrayBuffer()) : r.text() }
 const sources = [], items = new Map()
 const seenT = new Set()
-const add = (it) => { const tk = norm(it.title).replace(/[^a-z0-9]/g, ''); if (seenT.has(tk)) return; if (it.url && it.title && it.date && !items.has(it.url) && seenT.add(tk)) items.set(it.url, { id: 'inst-' + Buffer.from(it.url).toString('base64url').slice(-14), ...it, source: { name: it.org, url: it.url, collected_at: today } }) }
+const add = (it) => { const tk = norm(it.title).replace(/[^a-z0-9]/g, ''); if (seenT.has(tk)) return; if (it.url && it.title && it.date && !items.has(it.url) && seenT.add(tk)) items.set(it.url, { id: 'inst-' + Buffer.from(it.url).toString('base64url').slice(-14), ...it, ...institutionalDates(it.date, it.date_basis ?? 'published'), source_id: institutionalSource(it), source: { name: it.org, url: it.url, collected_at: now } }) }
 const log = (id, name, url, status, n, err) => sources.push({ id, name, url, status, items: n, ...(err ? { error: String(err).slice(0, 120) } : {}) })
 
 // 1. INB: dam news page (title carries the date) and the general news list (filtered to the plateau).
@@ -64,9 +66,10 @@ async function gov(g) {
     for (const f of found.slice(0, 25)) {
       try {
         const h = await get(f.url); const title = ent((h.match(/property="og:title" content="([^"]+)"/) || [])[1] || '').replace(/\s+[—-]\s+(Comissão Nacional.*|Ministério.*|Ibama|Autoridade.*|Instituto.*|Laborat.*)$/i, '')
-        const pub = iso((h.match(/Publicado em\s*(\d{2}\/\d{2}\/\d{4})/) || [])[1]) || f.lastmod
+        const published = iso((h.match(/Publicado em\s*(\d{2}\/\d{2}\/\d{4})/) || [])[1])
+        const pub = published || f.lastmod
         if (!title || /^not[ií]cias$/i.test(title) || /pal[aá]cio do planalto|falecimento/i.test(title) || !KEY.test(norm(title + ' ' + f.url))) continue
-        add({ org: g.org, kind: 'noticia', topic: 'órgão regulador e pesquisa', title, url: f.url, date: pub }); n++
+        add({ org: g.org, kind: 'noticia', topic: 'órgão regulador e pesquisa', title, url: f.url, date: pub, date_basis: published ? 'published' : 'updated' }); n++
       } catch { /* one page failing does not stop the source */ }
     }
     log(g.id, g.org + ' (via sitemap gov.br)', `https://www.gov.br/${g.site}/`, n ? 'ok' : 'vazio', n)
@@ -92,7 +95,7 @@ async function relatorios() {
   const u = 'https://www.gov.br/ansn/pt-br/upc/assuntos/noticias/disponibiliza-relatorios-publicos-sobre-as-atividades-na'
   try {
     const h = (await get(u)).replace(/\\u002F/g, '/'); let n = 0
-    for (const m of h.matchAll(/(Relat[óo]rio de Situa[^"<]{0,90}?n[^\d"<]{0,4}\d+\/\d{4})\s*[-–]\s*Emiss[ãa]o em\s*(\d{2}\/\d{2}\/\d{4})/g)) { add({ org: 'LAPOC/CNEN', kind: 'relatorio', topic: 'UDC Caldas', title: ent(m[1]).replace(/\s+/g, ' ') + ', emissão em ' + m[2], url: u + '#' + (m[2] || '').replace(/\//g, '-'), link_label: 'Página dos relatórios públicos da UDC', date: iso(m[2]) }); n++ }
+    for (const m of h.matchAll(/(Relat[óo]rio de Situa[^"<]{0,90}?n[^\d"<]{0,4}\d+\/\d{4})\s*[-–]\s*Emiss[ãa]o em\s*(\d{2}\/\d{2}\/\d{4})/g)) { add({ org: 'LAPOC/CNEN', kind: 'relatorio', topic: 'UDC Caldas', title: ent(m[1]).replace(/\s+/g, ' ') + ', emissão em ' + m[2], url: u + '#' + (m[2] || '').replace(/\//g, '-'), link_label: 'Página dos relatórios públicos da UDC', date: iso(m[2]), date_basis: 'issued' }); n++ }
     log('lapoc-relatorios', 'LAPOC/ANSN, relatórios públicos da UDC', u, n ? 'ok' : 'vazio', n)
   } catch (e) { log('lapoc-relatorios', 'LAPOC/ANSN, relatórios públicos da UDC', u, 'falhou', 0, e.message) }
 }
@@ -115,12 +118,9 @@ for (const [url, org, fallback] of REFS) {
 await Promise.all([inb(), ibama(), relatorios(), ...GOV.map(gov)])
 let prevItems = []; try { prevItems = JSON.parse(readFileSync(OUT, 'utf8')).items ?? [] } catch { /* first run */ }
 // A source that failed today keeps its previous items so a temporary outage does not empty the section.
-const okOrgs = new Set(sources.filter((s) => s.status !== 'falhou').map((s) => s.id))
-const list = [...items.values()]
-for (const p of prevItems) if (!items.has(p.url) && !okOrgs.has(srcId(p))) list.push(p)
-function srcId(p) { return { INB: 'inb-noticias', CNEN: 'cnen', ANSN: 'ansn', 'IRD/CNEN': 'ird', 'LAPOC/CNEN': p.kind === 'relatorio' ? 'lapoc-relatorios' : 'lapoc', Ibama: 'ibama' }[p.org] }
+const { merged: list, metadata } = reconcileInstitutional(prevItems, [...items.values()], sources, now)
 list.sort((a, b) => b.date.localeCompare(a.date))
 const cutoff = new Date(Date.now() - 3 * 365 * 864e5).toISOString().slice(0, 10)
 const final = list.filter((i) => i.kind === 'relatorio' || i.date >= cutoff).slice(0, 80)
-writeFileSync(OUT, JSON.stringify({ generated_at: new Date().toISOString(), scope: 'all_cities', note: 'Seção geral para todas as cidades (uma anomalia afeta a região inteira). Itens lidos dos sites oficiais; cada um traz órgão, título, data e link.', sources, references: refs, items: final }))
+writeFileSync(OUT, JSON.stringify({ generated_at: new Date().toISOString(), collection: { ...metadata, retained_count: final.filter((row) => row.retained).length }, scope: 'all_cities', note: 'Seção geral para todas as cidades (uma anomalia afeta a região inteira). Itens lidos dos sites oficiais; cada um traz órgão, título, data e link.', sources: sources.map((row) => ({ ...row, attempted_at: now, status_code: sourceStatus(row.status), retained_count: final.filter((item) => item.retained && item.source_id === row.id).length })), references: refs, items: final }))
 console.log(sources.map((s) => `${s.id}: ${s.status} ${s.items}`).join('\n'), '\nreferences', refs.map((r) => r.status).join(','), '\nitems', final.length)
