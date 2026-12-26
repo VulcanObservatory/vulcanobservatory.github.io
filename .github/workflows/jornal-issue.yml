@@ -21,11 +21,17 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Definir edição
         id: p
+        env:
+          ISSUE_KIND: ${{ inputs.kind }}
+          ISSUE_END: ${{ inputs.end }}
+          ISSUE_SCHEDULE: ${{ github.event.schedule }}
         run: |
-          KIND="${{ github.event.inputs.kind }}"
-          if [ -z "$KIND" ]; then if [ "${{ github.event.schedule }}" = "0 12 1 * *" ]; then KIND=monthly; else KIND=weekly; fi; fi
-          END="${{ github.event.inputs.end }}"
-          if [ -z "$END" ]; then if [ "$KIND" = monthly ] && [ -z "${{ github.event.inputs.kind }}" ]; then END=$(date -d "$(date +%Y-%m-01) -1 day" +%F); else END=$(TZ=America/Sao_Paulo date +%F); fi; fi
+          KIND="$ISSUE_KIND"
+          if [ -z "$KIND" ]; then if [ "$ISSUE_SCHEDULE" = "0 12 1 * *" ]; then KIND=monthly; else KIND=weekly; fi; fi
+          END="$ISSUE_END"
+          if [ -z "$END" ]; then if [ "$KIND" = monthly ] && [ -z "$ISSUE_KIND" ]; then END=$(date -d "$(date +%Y-%m-01) -1 day" +%F); else END=$(TZ=America/Sao_Paulo date +%F); fi; fi
+          [[ "$KIND" == weekly || "$KIND" == monthly ]] || exit 2
+          [[ "$END" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || exit 2
           echo "kind=$KIND" >> "$GITHUB_OUTPUT"; echo "end=$END" >> "$GITHUB_OUTPUT"
       - run: node scripts/jornal/backfill.mjs && node scripts/jornal/snapshot.mjs
       - name: Gerar PDF
@@ -35,15 +41,15 @@ jobs:
         run: node scripts/jornal/city-issue.mjs --kind "${{ steps.p.outputs.kind }}" --end "${{ steps.p.outputs.end }}" --publish public/jornal
         env: { CHROME_BIN: google-chrome }
       - uses: actions/upload-artifact@v4
+        if: ${{ vars.VULCAN_COLLECTOR_WRITES == 'enabled' }}
         with: { name: jornal-pdf, path: jornal/out/*.pdf }
-      - name: Commit
+      - name: Validate and commit generated data
+        env:
+          VULCAN_COLLECTOR_WRITES: ${{ vars.VULCAN_COLLECTOR_WRITES }}
         run: |
-          git config user.name guardioesdaterra
-          git config user.email guardioesdaterra@users.noreply.github.com
-          git add jornal/snapshots jornal/diffs jornal/series.json jornal/state*.json jornal/CHANGELOG.md jornal/issues public/jornal
-          git diff --cached --quiet || (git commit -m "jornal: edição ${{ steps.p.outputs.kind }} ${{ steps.p.outputs.end }}" && git pull --rebase && git push)
+          bash scripts/commit-collection.sh 'jornal: atualizar edição' jornal/snapshots jornal/diffs jornal/series.json jornal/state*.json jornal/CHANGELOG.md jornal/issues public/jornal
       - name: Publicar no R2
-        if: ${{ vars.VULCAN_R2_WRITES == 'enabled' }}
+        if: ${{ vars.VULCAN_R2_WRITES == 'enabled' && vars.VULCAN_COLLECTOR_WRITES == 'enabled' }}
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}

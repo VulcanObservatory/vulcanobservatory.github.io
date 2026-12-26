@@ -8,6 +8,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - name: Collect public sources
@@ -16,9 +17,8 @@ jobs:
         run: |
           pip install shapely pyproj
           python3 scripts/terras-raras-municipios.py || echo "terras-raras-municipios failed, keeping previous file"
-      - name: Commit data when it changed
+      - name: Validate and commit generated data
+        env:
+          VULCAN_COLLECTOR_WRITES: ${{ vars.VULCAN_COLLECTOR_WRITES }}
         run: |
-          git config user.name guardioesdaterra
-          git config user.email guardioesdaterra@users.noreply.github.com
-          git add public/data
-          git diff --cached --quiet || (git commit -m "data: daily collection" && git push)
+          bash scripts/commit-collection.sh 'data: daily collection' public/data

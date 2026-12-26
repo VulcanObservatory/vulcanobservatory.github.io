@@ -17,14 +17,13 @@ jobs:
         run: node scripts/jornal/backfill.mjs
       - name: Snapshot e diff de hoje
         run: node scripts/jornal/snapshot.mjs
-      - name: Commit
+      - name: Validate and commit generated data
+        env:
+          VULCAN_COLLECTOR_WRITES: ${{ vars.VULCAN_COLLECTOR_WRITES }}
         run: |
-          git config user.name guardioesdaterra
-          git config user.email guardioesdaterra@users.noreply.github.com
-          git add jornal
-          git diff --cached --quiet || (git commit -m "jornal: snapshot e diff diário" && git pull --rebase && git push)
+          bash scripts/commit-collection.sh 'jornal: snapshot e diff diário' jornal
       - name: Cópia no R2
-        if: ${{ vars.VULCAN_R2_WRITES == 'enabled' }}
+        if: ${{ vars.VULCAN_R2_WRITES == 'enabled' && vars.VULCAN_COLLECTOR_WRITES == 'enabled' }}
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}

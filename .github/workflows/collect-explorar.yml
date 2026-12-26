@@ -8,15 +8,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       # Exits non-zero (and keeps the last good JSON) when a source fails its guard.
       - name: Collect
         run: node scripts/collect-explorar.mjs
-      - name: Commit when changed
-        if: success()
+      - name: Validate and commit generated data
+        env:
+          VULCAN_COLLECTOR_WRITES: ${{ vars.VULCAN_COLLECTOR_WRITES }}
         run: |
-          git config user.name guardioesdaterra
-          git config user.email guardioesdaterra@users.noreply.github.com
-          git add public/data/explorar
-          git diff --cached --quiet || (git commit -m "data: explorar collection" && git pull --rebase --autostash -q && git push)
+          bash scripts/commit-collection.sh 'data: explorar collection' public/data/explorar

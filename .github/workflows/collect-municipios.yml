@@ -14,24 +14,12 @@ jobs:
       # One JSON per city. A failing source keeps that city's previous block (marked stale), so the run does not fail.
       - name: Collect
         run: node scripts/collect-municipios.mjs
-      - name: Commit when changed
+      - name: Validate and commit generated data
+        env:
+          VULCAN_COLLECTOR_WRITES: ${{ vars.VULCAN_COLLECTOR_WRITES }}
         run: |
-          git config user.name guardioesdaterra
-          git config user.email guardioesdaterra@users.noreply.github.com
-          git add public/data/municipios
-          if ! git diff --cached --quiet; then
-            git commit -m "data: municipios collection"
-            # The commit only touches public/data/municipios. If the branch moved during the run, replay the commit on top and let the
-            # freshly collected files win (in a rebase, -X theirs is the commit being replayed). Retry when the push races another merge.
-            for i in 1 2 3 4 5; do
-              git fetch -q origin "$GITHUB_REF_NAME"
-              git rebase -X theirs "origin/$GITHUB_REF_NAME" || { git rebase --abort; echo "rebase failed, rerun the collection"; exit 1; }
-              git push && break
-              [ "$i" = 5 ] && exit 1
-              sleep $((i * 5))
-            done
-          fi
+          bash scripts/commit-collection.sh 'data: municipios collection' public/data/municipios
       # Same data into the database (Worker -> Supabase). Auth is the Actions OIDC token, no stored secret.
       - name: Push to Vulcan API
-        if: ${{ vars.VULCAN_MUNICIPAL_INGEST == 'enabled' }}
+        if: ${{ vars.VULCAN_MUNICIPAL_INGEST == 'enabled' && vars.VULCAN_COLLECTOR_WRITES == 'enabled' }}
         run: node scripts/push-municipios.mjs
