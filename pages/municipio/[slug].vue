@@ -14,6 +14,12 @@
     <p v-else-if="!doc" class="mono mut" role="status">{{ t('Dado indisponível no momento. Tente recarregar a página.') }}</p>
 
     <template v-else>
+      <aside v-if="collectionAge !== 'current' || collectionGaps.length" class="mp-collection-notice" role="status">
+        <strong>{{ L('Situação dos dados desta cidade', 'Status of this city’s data') }}</strong>
+        <p v-if="collectionAge === 'stale'">{{ L('Arquivo municipal gerado em', 'City file generated on') }} {{ d(doc.generated_at) }}. {{ L('É uma cópia com mais de 3 dias.', 'This copy is more than 3 days old.') }}</p>
+        <p v-else-if="collectionAge === 'unavailable'">{{ L('Data de geração indisponível.', 'Generation date unavailable.') }}</p>
+        <p v-if="collectionGaps.length">{{ L('A última coleta não confirmou todos os blocos.', 'The latest collection could not confirm every section.') }} <a href="#mp-fontes">{{ L('Veja as fontes e o estado de cada bloco', 'See sources and the status of each section') }}</a>.</p>
+      </aside>
       <section id="mp-resumo" class="mp-s" aria-labelledby="mp-h-resumo">
         <div class="chap mono"><b>01</b><i /><span>{{ t('Resumo') }}</span></div>
         <h2 id="mp-h-resumo" class="display mp-h">{{ t('Quem é a cidade, em números e em texto') }}</h2>
@@ -319,7 +325,7 @@
       <section id="mp-fontes" class="mp-s">
         <div class="chap mono"><b>11</b><i /><span>{{ t('Coleta') }}</span></div>
         <p class="mp-lede">{{ t('Esta página é montada por uma coleta automática diária (GitHub Actions) que lê fontes públicas e grava um arquivo por cidade. Fontes que falham mantêm o dado anterior, marcado.') }} {{ t('Última coleta') }}: {{ d(doc.generated_at) }}.</p>
-        <ul class="mp-status mono"><li v-for="s in doc.status" :key="s.id" :class="{ bad: !s.ok }">{{ s.id }}: {{ s.ok ? 'ok' : (s.kept_previous ? t('falhou, dado anterior mantido') : t('falhou')) }}</li></ul>
+        <ul class="mp-status mono"><li v-for="s in doc.status" :key="s.id" :class="{ bad: !s.ok }">{{ s.id }}: {{ s.kept ? L('não consultado nesta execução', 'not checked in this run') : s.skipped ? L('sem bloco aplicável', 'no applicable section') : s.ok ? 'OK' : s.kept_previous ? L('falha; última cópia mantida', 'failed; previous copy kept') : L('falha; dado indisponível', 'failed; data unavailable') }}<template v-if="s.kept_previous && B[s.id]?.fetched_at"> · {{ L('coletado em', 'collected on') }} {{ d(B[s.id].fetched_at) }}</template></li></ul>
       </section>
     </template>
 
@@ -331,6 +337,7 @@
 </template>
 
 <script setup lang="ts">
+import { dataFreshness } from '~/utils/dataFreshness.mjs'
 import { placeProfileLink } from '~/composables/culturalAgentRoutes'
 const navEl = ref<HTMLElement | null>(null), stuck = ref(false), active = ref('')
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -363,6 +370,9 @@ onBeforeUnmount(() => { window.removeEventListener('scroll', onScroll); cancelAn
 import { MUN_SLUGS } from '~/content/municipios'
 const route = useRoute()
 const { t, locale } = useLocale()
+const L = (pt: string, en: string) => locale.value === 'en' ? en : pt
+const clock = ref(0)
+onMounted(() => { clock.value = Date.now() })
 const { places, loaded } = usePlaces()
 const { placeById: comitivaPlaces } = useComitiva()
 const slug = computed(() => String(route.params.slug))
@@ -371,6 +381,8 @@ const name = computed(() => MUN_SLUGS.find((c) => c.slug === slug.value)?.name ?
 const { data: doc, pending } = await useFetch<any>(() => `${base}data/municipios/${slug.value}.json`, { server: false, default: () => null })
 const { data: hydro } = await useFetch<any>(() => `${base}data/municipios/hydro/${slug.value}.json`, { server: false, default: () => null })
 const B = computed<any>(() => doc.value?.blocks ?? {})
+const collectionGaps = computed(() => (doc.value?.status ?? []).filter((s: { ok: boolean }) => s.ok === false))
+const collectionAge = computed(() => clock.value ? dataFreshness(doc.value?.generated_at, 3, clock.value) : 'current')
 const cityKey = computed(() => (doc.value?.name === 'Ibitiúra de Minas' ? 'Ibitiura de Minas' : doc.value?.name ?? name.value))
 const lede = computed(() => t('Notícias, Câmara, fotos, biodiversidade, cultura e áreas protegidas, cada item com fonte e data.'))
 const nf = new Intl.NumberFormat('pt-BR')
@@ -483,6 +495,8 @@ useHead(() => ({ title: `${doc.value?.name ?? name.value} · Vulcan Observatory`
 .mp-cul { display:flex; gap:.7rem; align-items:flex-start } .mp-cul-b { display:grid; gap:.1rem } .mp-av { width:40px; height:40px; object-fit:cover; border-radius:50%; flex:none; background:var(--surface); margin-top:2px }
 .mp-com { color:var(--acc-t); font-size:.68rem; letter-spacing:.06em; text-transform:uppercase; text-decoration:none; width:max-content; border-bottom:1px solid currentColor; padding-bottom:4px }
 .mp-munic li { display:grid; gap:.15rem } .mp-munic b { font-size:.72rem; letter-spacing:.06em; text-transform:uppercase; color:var(--mut); font-weight:500 }
+.mp-collection-notice { border:1px solid var(--hair); border-inline-start:3px solid var(--acc-t, var(--acc)); border-radius:8px; padding:1rem; margin:1rem 0 2rem; max-width:60ch }
+.mp-collection-notice p { margin:.45rem 0 0 }
 .mp-status { list-style:none; display:flex; flex-wrap:wrap; gap:.4rem 1.2rem; padding:0; font-size:.72rem } .mp-status .bad { color:var(--acc-t) }
 .mp-others { display:flex; flex-wrap:wrap; gap:.5rem; margin:clamp(3rem,7vw,6rem) 0 2rem }
 .mp-others a { display:inline-flex; align-items:center; min-height:44px; padding:0 1rem; border:1px solid var(--hair); border-radius:99px; font-size:.72rem; letter-spacing:.06em; text-transform:uppercase; color:var(--ink); text-decoration:none } .mp-others a:hover { border-color:var(--acc) }
