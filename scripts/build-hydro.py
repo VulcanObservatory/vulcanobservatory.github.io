@@ -15,12 +15,12 @@ Run: python3 scripts/build-hydro.py [slug ...]
 """
 import json, math, sys, time, urllib.parse, urllib.request
 from pathlib import Path
+from datetime import datetime, timezone
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / 'public/data/municipios/hydro'
 CFG = json.load(open(ROOT / 'scripts/municipios-config.json'))['cities']
 FACTS = json.load(open(ROOT / 'scripts/sources/hydro-facts.json'))['cities']
-TODAY = '2026-12-06'
 
 BHO = 'https://portal1.snirh.gov.br/server/rest/services/dados_abertos/Hidrografia/MapServer/0/query'
 REGIOES = 'https://portal1.snirh.gov.br/server/rest/services/dados_abertos/Regioes_Hidrograficas/MapServer/0/query'
@@ -101,6 +101,7 @@ def wfs_json(type_name, cql=None, bbox=None, props=None, count=None):
     return get_json(MG_OWS + '?' + urllib.parse.urlencode(p), timeout=180)
 
 def main():
+    generated_at = datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
     slugs = [a for a in sys.argv[1:] if not a.startswith('--')] or [c['slug'] for c in CFG]
     force = '--force' in sys.argv
     OUT.mkdir(parents=True, exist_ok=True)
@@ -268,7 +269,7 @@ def main():
 
         facts = FACTS.get(c['slug'], [])
         out = {
-            'slug': c['slug'], 'name': c['name'], 'uf': c['uf'], 'generated_at': TODAY,
+            'slug': c['slug'], 'name': c['name'], 'uf': c['uf'], 'generated_at': generated_at,
             'boundary': round_geojson(mapping(boundary.simplify(0.0006, preserve_topology=True))),
             'bbox': [round(bx, 4), round(by, 4), round(bX, 4), round(bY, 4)],
             'rivers': city_rivers,
@@ -299,7 +300,7 @@ def main():
         print('== region.json')
         reg_bounds = {c['slug']: round_geojson(mapping(bounds[c['slug']].simplify(0.0012, preserve_topology=True))) for c in CFG}
         reg_rivers = [{'name': r['name'], 'code': r['code'], 'geometry': round_geojson(mapping(r['geom'].simplify(0.0008, preserve_topology=True)))} for r in rivers]
-        reg = {'generated_at': TODAY, 'cities': {c['slug']: {'name': c['name'], 'uf': c['uf']} for c in CFG},
+        reg = {'generated_at': generated_at, 'cities': {c['slug']: {'name': c['name'], 'uf': c['uf']} for c in CFG},
                'bounds': reg_bounds, 'rivers': reg_rivers,
                'sources': [
                    {'id': 'ibge', 'label': 'IBGE, malha municipal (2024)', 'url': 'https://www.ibge.gov.br/geociencias/organizacao-do-territorio/malhas-territoriais/', 'license': 'dados abertos IBGE'},
