@@ -15,6 +15,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
       - run: bash scripts/test-r2-upload.sh
+      - run: python3 scripts/test-pages-cutover.py
       - run: pnpm typecheck
         env: { NODE_OPTIONS: --max-old-space-size=4096 }
       - uses: actions/cache@v4
