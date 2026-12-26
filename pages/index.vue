@@ -237,6 +237,7 @@ import { postTitle, postExcerpt } from '~/composables/usePosts'
 import { DEMANDS12, DEMANDS_SRC } from '~/content/demands'
 import { CALDERA_STEPS, LAYERS, CITY_ORDER, CITY_IMG, CITY_PHOTOS } from '~/content/home'
 import { munSlug } from '~/content/municipios'
+import { headlineNoise } from '~/utils/headlineNoise.mjs'
 const KIND_LABEL: Record<string, string> = { artist_group: 'Coletivo artístico', cultural_center: 'Espaço cultural', rural: 'Rural e agroecologia' }
 const { t, locale } = useLocale()
 const { items: damItems, until: damUntil } = useDamBoard()
@@ -285,7 +286,7 @@ const cityCount = computed(() => entities.value.entities.reduce<Record<string, n
 // Newest first, at most two per city so one town does not fill the list.
 const news = computed(() => {
   const per: Record<string, number> = {}
-  return [...ents('noticia')].sort((a, b) => (b.published_at ?? '').localeCompare(a.published_at ?? '')).filter((n) => (per[n.city] = (per[n.city] ?? 0) + 1) <= 2).slice(0, 8)
+  return ents('noticia').filter((row) => !headlineNoise(row)).sort((a, b) => (b.published_at ?? '').localeCompare(a.published_at ?? '')).filter((n) => (per[n.city] = (per[n.city] ?? 0) + 1) <= 2).slice(0, 8)
 })
 const heroRows = useHeroRows()
 const posts = await usePosts()
