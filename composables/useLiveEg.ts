@@ -1,3 +1,5 @@
+import { dataFreshness } from '~/utils/dataFreshness.mjs'
+
 // Shared per tab: every inline stat chip uses the same summary and freshness flag.
 export function useLiveEg() {
   const base = useRuntimeConfig().app.baseURL
@@ -18,7 +20,7 @@ export function useLiveEg() {
       busy = true; lastAttempt = Date.now()
       try {
         live.value = await $fetch(`${base}data/eg-summary.json?t=${Math.floor(lastAttempt / 60_000)}`, { timeout: 15_000 })
-        stale.value = false
+        stale.value = dataFreshness(live.value?.anm?.fetched_at ?? live.value?.generated_at, 3) !== 'current'
       } catch {
         stale.value = true
       } finally {

@@ -2,7 +2,7 @@
 import { writeFileSync, mkdirSync, readFileSync, existsSync } from 'node:fs'
 import { collectOsm } from './collect-osm.mjs'
 import { collectNews } from './collect-news.mjs'
-import { collectEg } from './collect-eg.mjs'
+import { collectEg, writeEgData } from './collect-eg.mjs'
 import { collectDam } from './collect-dam.mjs'
 
 mkdirSync('public/data', { recursive: true })
@@ -15,10 +15,7 @@ const r = await collectNews(); rss = r.items; health.push(...r.health); writeFil
 // EG-Maps datasets: on failure the previous files stay as they are.
 try {
   const eg = await collectEg()
-  writeFileSync('public/data/eg-agents.json', JSON.stringify(eg.agents))
-  writeFileSync('public/data/eg-claims.geojson', JSON.stringify(eg.claims))
-  writeFileSync('public/data/eg-protected.geojson', JSON.stringify(eg.protectedAreas))
-  writeFileSync('public/data/eg-summary.json', JSON.stringify(eg.summary))
+  writeEgData(eg)
   health.push({ id: 'eg-maps', name: 'EG-Maps (Mapa Cultura, Floresta Ativista, ANM)', url: 'https://guardioesdaterra.github.io/EG-Maps/vulcan-observatory/', kind: 'dados da organização', status: 'ok', items: eg.agents.length + eg.claims.features.length })
 } catch (e) { health.push({ id: 'eg-maps', name: 'EG-Maps (Mapa Cultura, Floresta Ativista, ANM)', url: 'https://guardioesdaterra.github.io/EG-Maps/vulcan-observatory/', kind: 'dados da organização', status: 'falhou, mantendo dados anteriores', items: 0, note: String(e.message ?? e) }) }
 // ANM dam bulletin: on failure the previous file stays.
