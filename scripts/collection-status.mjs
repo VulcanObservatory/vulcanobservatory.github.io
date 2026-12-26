@@ -10,7 +10,7 @@ export function lastCollection(items) {
 }
 
 export function sourceStatus(status) {
-  if (status === 'ok') return 'ok'
+  if (['ok', 'partial', 'empty'].includes(status)) return status
   if (status === 'vazio' || status === 'sem itens recentes') return 'empty'
   if (typeof status === 'string' && status.startsWith('falhou')) return 'failed'
   return 'unknown'
@@ -23,7 +23,8 @@ function titleKey(value) {
 export function reconcileHeadlines(previous, current) {
   const oldItems = previous.entities.filter((row) => row.type === 'noticia')
   const news = [], seenUrls = new Set(), seenTitles = new Set(), counts = new Map()
-  const failed = current.health.filter((row) => sourceStatus(row.status) === 'failed')
+  const degraded = current.health.filter((row) => ['failed', 'partial'].includes(sourceStatus(row.status)))
+  const affected = current.health.filter((row) => ['failed', 'partial', 'empty'].includes(sourceStatus(row.status)))
   const choose = (item) => {
     const title = titleKey(item.title ?? item.name)
     if (!title || !item.url || seenUrls.has(item.url) || seenTitles.has(title)) return false
@@ -31,18 +32,19 @@ export function reconcileHeadlines(previous, current) {
   }
   for (const item of current.items) choose(item)
   const fresh = news.length
-  const searchQueryFailed = current.audit.searches?.some((row) => row.error)
+  const searchFailures = new Set((current.audit.searches ?? []).filter((row) => row.error || row.rejected).map((row) => row.engine))
+  const searchQueryFailed = searchFailures.size > 0
   for (const item of oldItems) {
     const source = item.source ?? {}
-    const reason = failed.find((s) => (s.url && s.url === source.url) || (!source.url && s.name === source.name))
-    const searchFailed = ['google', 'bing'].includes(source.via) && searchQueryFailed
+    const reason = affected.find((s) => (s.url && s.url === source.url) || (!source.url && s.name === source.name))
+    const searchFailed = searchFailures.has(source.via)
     if ((!fresh || reason || searchFailed) && choose(item)) {
       const id = reason?.id ?? (searchFailed ? 'news-search' : null)
       if (id) counts.set(id, (counts.get(id) ?? 0) + 1)
     }
   }
   const retained = news.length - fresh
-  const status = !fresh ? (failed.length || searchQueryFailed ? 'failed' : 'empty') : (failed.length || searchQueryFailed ? 'partial' : 'ok')
+  const status = !fresh ? (degraded.length || searchQueryFailed ? 'failed' : 'empty') : (degraded.length || searchQueryFailed ? 'partial' : 'ok')
   const attempted = current.audit.generated_at
   const metadata = collectionStatus({ attemptedAt: attempted, collectedAt: fresh ? attempted : (previous.news_collection?.collected_at ?? lastCollection(oldItems)), status, retained })
   const health = current.health.map((source) => {

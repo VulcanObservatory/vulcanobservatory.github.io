@@ -3,30 +3,23 @@
 // Every candidate goes through news-filter.mjs. Cities that end up with fewer than MIN_PER_CITY headlines get a second,
 // wider round of queries and a looser (but still place + topic) rule. Rejected items are logged for audit.
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
-import { fetchText, parseFeed, decodeEntities } from './lib.mjs'
+import { fetchPublic } from './public-fetch.mjs'
 import { scoreItem, decide } from './news-filter.mjs'
 import { reconcileHeadlines } from './collection-status.mjs'
+import { officialDomain, ploneHeadlines, readHeadlineFeed } from './headline-sources.mjs'
 
 const cfg = JSON.parse(readFileSync(new URL('./news-sources.json', import.meta.url)))
 const MAX_AGE_DAYS = 400, MIN_PER_CITY = 4, MAX_PER_CITY = 40
-const UA_BROWSER = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-const pick = (m, tag) => { const r = m.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`)); return r ? decodeEntities(r[1]).replace(/<[^>]+>/g, '').trim() : '' }
-
-function parseSearch(xml, engine) {
-  const out = []
-  for (const m of xml.match(/<item>[\s\S]*?<\/item>/g) ?? []) {
-    let link = pick(m, 'link'), title = pick(m, 'title')
-    const date = pick(m, 'pubDate'), snippet = pick(m, 'description')
-    let source = pick(m, 'source') || pick(m, 'News:Source')
-    if (engine === 'bing') { const u = link.match(/[?&]url=([^&]+)/); if (u) link = decodeURIComponent(u[1]) }
-    if (engine === 'google' && source && title.endsWith(' - ' + source)) title = title.slice(0, -(source.length + 3))
-    if (!title || !link || !date || isNaN(Date.parse(date))) continue
-    const source_url = (m.match(/<source[^>]*url="([^"]+)"/) ?? [])[1] ?? ''
-    out.push({ source_url, title, link, snippet: engine === 'google' ? '' : snippet, published_at: new Date(date).toISOString(), source: source || new URL(link).hostname.replace(/^www\./, ''), via: engine })
-  }
-  return out
+async function fetchListing(value) {
+  const url = new URL(value)
+  const alternate = url.hostname.startsWith('www.') ? url.hostname.slice(4) : `www.${url.hostname}`
+  const bytes = await fetchPublic(url.href, { timeout: 15_000, maxBytes: 3 * 1024 * 1024, allowedOrigins: [url.origin, `https://${alternate}`] })
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes) }
+  catch { return new TextDecoder('windows-1252').decode(bytes) }
 }
+
+
 const q = (s) => encodeURIComponent(s)
 // Bing returns nothing for OR queries, so it gets the place plus each topic word as its own simple query.
 const bingQueries = (query) => {
@@ -39,50 +32,53 @@ const searchUrls = (query) => [
   ['google', `https://news.google.com/rss/search?q=${q(query + ' when:400d')}&hl=pt-BR&gl=BR&ceid=BR:pt-419`],
 ]
 
-async function gather(queries, log) {
+async function gather(queries, log, requested) {
   const jobs = queries.flatMap((query) => searchUrls(query).map(([engine, url]) => ({ query, engine, url })))
+    .filter(({ url }) => { if (requested.has(url)) return false; requested.add(url); return true })
   const items = []
-  // Four at a time, with a short pause between rounds, to stay polite.
+  // Keep provider requests bounded and merge in declared order, not network arrival order.
   for (let i = 0; i < jobs.length; i += 4) {
-    await Promise.all(jobs.slice(i, i + 4).map(async ({ query, engine, url }) => {
-      try { const got = parseSearch(await fetchText(url, { timeout: 20000, retries: 1, init: { headers: { 'user-agent': UA_BROWSER } } }), engine); items.push(...got); log.push({ query, engine, items: got.length }) }
-      catch (e) { log.push({ query, engine, items: 0, error: String(e.message ?? e) }) }
+    const results = await Promise.all(jobs.slice(i, i + 4).map(async ({ query, engine, url }) => {
+      try {
+        const got = readHeadlineFeed(await fetchListing(url), { endpoint: url, engine })
+        return { items: got.items, log: { query, engine, items: got.items.length, rejected: got.rejected } }
+      } catch (e) { return { items: [], log: { query, engine, items: 0, error: String(e.message ?? e) } } }
     }))
-    await sleep(400)
+    for (const result of results) { items.push(...result.items); log.push(result.log) }
+    if (i + 4 < jobs.length) await sleep(400)
   }
   return items
 }
 
-// gov.br portals (Plone) have no RSS for some agencies: read the public news listing (robots.txt allows it), 30 per page, 1.5 s apart.
 async function gatherPlone(health) {
   const items = []
   for (const s of cfg.plone ?? []) {
-    let n = 0
-    try {
-      for (let pg = 0; pg < s.pages; pg++) {
-        const html = await fetchText(`${s.url}?b_start:int=${pg * 30}`, { init: { headers: { 'user-agent': UA_BROWSER } } })
-        for (const a of html.split('<article class="tileItem').slice(1)) {
-          const link = a.match(/<a class="summary url" href="([^"]+)"/)?.[1], title = decodeEntities((a.match(/<a class="summary url"[^>]*>([\s\S]*?)<\/a>/)?.[1] ?? '').replace(/<[^>]+>/g, '')).trim()
-          const desc = decodeEntities((a.match(/class="description">([\s\S]*?)<\/span>/)?.[1] ?? '').replace(/<[^>]+>/g, '')).trim()
-          const d = a.match(/(\d{2})\/(\d{2})\/(\d{4})/)
-          if (!link || !title || !d) continue
-          items.push({ title, link, snippet: desc, published_at: new Date(`${d[3]}-${d[2]}-${d[1]}T12:00:00-03:00`).toISOString(), source: s.name, via: 'portal', feed_url: s.url }); n++
-        }
-        await sleep(1500)
-      }
-      health.push({ id: s.id, name: s.name, url: s.url, kind: s.kind, status: n ? 'ok' : 'sem itens recentes', items: n })
-    } catch (e) { health.push({ id: s.id, name: s.name, url: s.url, kind: s.kind, status: 'falhou', items: n, note: String(e.message ?? e) }) }
+    const seen = new Set()
+    let rejected = 0, succeeded = 0, failed = 0
+    for (let pg = 0; pg < s.pages; pg++) {
+      try {
+        const url = new URL(s.url)
+        url.searchParams.set('b_start:int', String(pg * 30))
+        const result = ploneHeadlines(await fetchListing(url), s.url)
+        const unique = result.items.filter((item) => { if (seen.has(item.link)) return false; seen.add(item.link); return true })
+        if (!unique.length) { failed++; break } // Unexpected pagination loop, not success.
+        items.push(...unique.map((row) => ({ ...row, source: s.name, via: 'portal', feed_url: s.url })))
+        rejected += result.rejected; succeeded++
+      } catch { failed++ }
+      if (pg + 1 < s.pages) await sleep(1500)
+    }
+    health.push({ id: s.id, name: s.name, url: s.url, kind: s.kind, status: !succeeded ? 'falhou' : failed || rejected ? 'partial' : 'ok', items: seen.size, rejected, pages_confirmed: succeeded, pages_attempted: succeeded + failed })
   }
   return items
 }
 
 async function gatherFeeds(health) {
-  const items = [], now = new Date().toISOString()
+  const items = []
   for (const s of cfg.feeds) {
     try {
-      const feed = parseFeed(await fetchText(s.url, { init: { headers: { 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36' } } }))
-      for (const f of feed) items.push({ title: f.title, link: f.link, snippet: '', published_at: f.date, source: s.name, via: 'rss', municipal: s.city ?? null, feed_url: s.url })
-      health.push({ id: s.id, name: s.name, url: s.url, kind: s.kind, status: feed.length ? 'ok' : 'sem itens recentes', items: feed.length })
+      const feed = readHeadlineFeed(await fetchListing(s.url), { endpoint: s.url })
+      for (const row of feed.items) items.push({ ...row, snippet: '', source: s.name, via: 'rss', municipal: s.city ?? null, feed_url: s.url })
+      health.push({ id: s.id, name: s.name, url: s.url, kind: s.kind, status: !feed.items.length ? 'empty' : feed.rejected ? 'partial' : 'ok', items: feed.items.length, rejected: feed.rejected })
     } catch (e) { health.push({ id: s.id, name: s.name, url: s.url, kind: s.kind, status: 'falhou', items: 0, note: String(e.message ?? e) }) }
   }
   return items
@@ -92,22 +88,30 @@ const normTitle = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036
 const idOf = (c) => 'news-' + Buffer.from(normTitle(c.title)).toString('base64url').slice(0, 28)
 
 export async function collectNews() {
-  const now = new Date().toISOString(), health = [], searchLog = []
-  const maxAge = Date.now() - MAX_AGE_DAYS * 864e5
+  const now = new Date().toISOString(), health = [], searchLog = [], requested = new Set()
+  const maxAge = Date.parse(now) - MAX_AGE_DAYS * 864e5
   const seen = new Map(), rejected = [], kept = []
   const consider = (c, wide, city = false) => {
-    if (Date.parse(c.published_at) < maxAge || Date.parse(c.published_at) > Date.now() + 864e5) return
+    const published = Date.parse(c.published_at)
+    if (!Number.isFinite(published) || published < maxAge || published > Date.now() + 864e5) return
     const key = normTitle(c.title)
     if (seen.has(key)) return
     const s = scoreItem({ title: c.title, snippet: c.snippet, municipal: c.municipal })
     const d = decide(s, { wide, city })
     if (!d.keep) { if (!wide) rejected.push({ title: c.title, source: c.source, date: c.published_at.slice(0, 10), score: Math.round(s.score * 10) / 10, reason: d.reason, url: c.link }); return }
     seen.set(key, true)
-    kept.push({ id: idOf(c), type: 'noticia', name: c.title, title: c.title, url: c.link, published_at: c.published_at, city: s.primary, cities: s.cities, temas: s.themes, score: Math.round(s.score * 10) / 10, tier: d.tier, verified: false, source: { name: c.source, url: c.feed_url ?? c.link, collected_at: now, via: c.via } })
+    kept.push({ id: idOf(c), type: 'noticia', name: c.title, title: c.title, url: c.link, published_at: c.published_at, published_precision: c.published_precision, city: s.primary, cities: s.cities, temas: s.themes, score: Math.round(s.score * 10) / 10, tier: d.tier, verified: false, source: { name: c.source, url: c.feed_url ?? c.link, collected_at: now, via: c.via } })
   }
   // Round 1
-  const pool = [...await gatherFeeds(health), ...await gatherPlone(health), ...await gather(cfg.queries.core, searchLog), ...await gather(cfg.official.map((o) => o.q), searchLog)]
-  for (const c of pool) { const o = cfg.official.find((x) => c.source_url && c.source_url.includes(x.site) && x.city); if (o) { c.municipal = o.city; c.source = o.name } else { const o2 = cfg.official.find((x) => c.source_url && c.source_url.includes(x.site) && x.site !== 'gov.br'); if (o2) c.source = o2.name } }
+  const annotate = (items) => {
+    for (const item of items) {
+      const official = cfg.official.find((x) => officialDomain(item.source_url ?? item.link, x.site))
+      if (official) { item.source = official.name; if (official.city) item.municipal = official.city }
+    }
+    return items
+  }
+  const pool = [...await gatherFeeds(health), ...await gatherPlone(health), ...await gather(cfg.queries.core, searchLog, requested), ...await gather(cfg.official.map((o) => o.q), searchLog, requested)]
+  annotate(pool)
   health.push(...cfg.official.map((o) => { const n = pool.filter((c) => c.source === o.name).length; return { id: 'off-' + o.site, name: o.name, url: 'https://' + o.site, kind: o.kind, status: n ? 'ok' : 'sem itens recentes', items: n } }))
   const cands = [...pool]
   for (const c of cands) consider(c, false)
@@ -115,7 +119,8 @@ export async function collectNews() {
   const count = () => Object.fromEntries(cfg.cities.map((c) => [c, kept.filter((k) => k.city === c).length]))
   const poor = cfg.cities.filter((c) => count()[c] < MIN_PER_CITY)
   if (poor.length) {
-    const extra = await gather(poor.flatMap((c) => (cfg.queries.wide[c] ?? []).concat(cfg.queries.wideAll.map((t) => `"${c}" ${t}`))), searchLog)
+    const extra = await gather(poor.flatMap((c) => (cfg.queries.wide[c] ?? []).concat(cfg.queries.wideAll.map((t) => `"${c}" ${t}`))), searchLog, requested)
+    annotate(extra)
     cands.push(...extra)
     for (const c of extra) consider(c, true)
     for (const c of cands) consider(c, true) // re-read everything with the looser rule, still place + topic
@@ -134,7 +139,7 @@ export async function collectNews() {
   counts['Região'] = final.filter((k) => k.city === 'Região').length
   const audit = { generated_at: now, candidates: cands.length, kept: final.length, rejected: rejected.length, per_city: counts, searches: searchLog, rejected_sample: rejected.sort((a, b) => b.score - a.score).slice(0, 150) }
   const searchItems = searchLog.reduce((sum, entry) => sum + entry.items, 0)
-  health.push({ id: 'news-search', name: 'Bing News + Google News (busca por município e tema)', url: 'https://news.google.com', kind: 'busca de notícias', status: searchItems ? 'ok' : searchLog.some((l) => l.error) ? 'falhou' : 'sem itens recentes', items: searchItems })
+  health.push({ id: 'news-search', name: 'Bing News + Google News (busca por município e tema)', url: 'https://news.google.com', kind: 'busca de notícias', status: searchItems ? searchLog.some((l) => l.error || l.rejected) ? 'partial' : 'ok' : searchLog.some((l) => l.error) ? 'falhou' : 'empty', items: searchItems })
   return { items: final, health, audit }
 }
 

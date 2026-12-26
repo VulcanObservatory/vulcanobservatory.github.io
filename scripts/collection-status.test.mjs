@@ -36,7 +36,7 @@ test('empty is not a failure and there is no invented first collection time', ()
 
 test('search failure keeps search-sourced articles, not a fresh timestamp on a retained article', () => {
   const retained = item('Busca anterior', 'https://example.invalid/old', last, { via: 'bing' })
-  const out = reconcileHeadlines({ entities: [retained] }, result([item('Nova', 'https://example.invalid/new', now)], [{ id: 'news-search', status: 'ok' }], [{ error: 'timeout' }]))
+  const out = reconcileHeadlines({ entities: [retained] }, result([item('Nova', 'https://example.invalid/new', now)], [{ id: 'news-search', status: 'ok' }], [{ engine: 'bing', error: 'timeout' }]))
   assert.equal(out.metadata.status, 'partial')
   assert.equal(out.health[0].status_code, 'partial')
   assert.equal(out.health[0].retained_count, 1)
