@@ -92,7 +92,7 @@ const { locale } = useLocale()
 const en = computed(() => locale.value === 'en')
 const english: Record<string,string> = {
   'Acervo do Observatório': 'Observatory collections',
-  'Biblioteca do Vulcão': 'Volcano Library',
+  'Biblioteca do Vulcão': 'Vulcan Library',
   'Documentário, pessoas e instituições, pesquisas e registros sobre o território, com links para as fontes.': 'Browse the documentary, people and organizations, research and records about the region, with links to their sources.',
   'Documentário': 'Documentary',
   'Bhumisparsha School, publicado no YouTube': 'Bhumisparsha School, published on YouTube',

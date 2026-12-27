@@ -1,6 +1,6 @@
 <template>
   <main class="prata-doc">
-    <PageHead :kicker="l('Biblioteca do Vulcão · Documentário · 2024', 'Volcano Library · Documentary · 2024')" :title="doc.title" :lede="l('Um documentário sobre água, radioatividade e as disputas pelo território no Planalto Alcalino.', 'A documentary about water, radioactivity and disputes over territory on the alkaline plateau.')" />
+    <PageHead :kicker="l('Biblioteca do Vulcão · Documentário · 2024', 'Vulcan Library · Documentary · 2024')" :title="doc.title" :lede="l('Um documentário sobre água, radioatividade e as disputas pelo território no Planalto Alcalino.', 'A documentary about water, radioactivity and disputes over territory on the alkaline plateau.')" />
     <div class="prata-doc-body">
       <p class="prata-doc-links">
         <a class="btn line" :href="doc.source" target="_blank" rel="noopener noreferrer">{{ l('Ver o filme completo', 'Watch the full film') }}</a>
