@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { sitemapUrls, writeSitemap } from './discoverability.mjs'
 
-const core = ' agua-em-numeros boatos boletim cameras contribuir evento-12-dez explorar fontes isso-me-afeta jornal leitor links mapa oportunidades perguntas pessoas posts privacidade projetos quem-bebe radio sobre soberania superficie-exposta termos videos videos/10.12'.split(' ')
+const core = ' agua-em-numeros barragens boatos boletim cameras contribuir evento-12-dez explorar fontes isso-me-afeta jornal leitor links mapa oportunidades perguntas pessoas posts privacidade projetos quem-bebe radio sobre soberania superficie-exposta termos videos videos/10.12'.split(' ')
 
 test('includes canonical public output and manifest-listed editions only', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'discoverability-'))
