@@ -1,6 +1,5 @@
 name: Collect Explorar data
 on:
-  schedule: [{ cron: '41 6 * * *' }]
   workflow_dispatch:
     inputs:
       refresh_reference_sources:

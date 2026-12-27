@@ -1,7 +1,6 @@
 name: Jornal snapshot (diário)
 # Roda depois da coleta diária (07:17 UTC). Grava retrato + diff em jornal/ e copia para o R2.
 on:
-  schedule: [{ cron: '47 8 * * *' }]
   workflow_dispatch:
 permissions: { contents: write }
 concurrency: { group: jornal-data, cancel-in-progress: false }

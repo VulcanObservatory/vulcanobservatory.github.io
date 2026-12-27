@@ -1,6 +1,5 @@
 name: Collect headlines (every 6 hours)
 on:
-  schedule: [{ cron: '23 */6 * * *' }]
   workflow_dispatch:
 permissions: { contents: write }
 # Both schedules publish the same snapshot. Keep the full collection inside the lock.
