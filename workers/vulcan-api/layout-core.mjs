@@ -27,6 +27,18 @@ export function safeUrl(v, { allowId = false, allowHash = false } = {}) {
   try { const u = new URL(s); if (u.protocol === 'https:' && !u.username && !u.password) return u.toString().slice(0, LIMITS.url); } catch { /* fall through */ }
   return '';
 }
+// Media for a video block has to be ours: a path in the site, or a host we control. The editor once
+// accepted a third-party sample (file-examples.com) and the home downloaded it; this keeps it out.
+const OWN_MEDIA_HOSTS = [/(^|\.)vulcao\.org$/i, /^vulcan-preview\.earthguardians-host\.workers\.dev$/i]
+export function mediaUrl(v) {
+  const s = safeUrl(v);
+  if (!s) return '';
+  if (s.startsWith('/')) return s;
+  try {
+    const u = new URL(s);
+    return OWN_MEDIA_HOSTS.some((re) => re.test(u.hostname)) ? s : '';
+  } catch { return ''; }
+}
 export function embedUrl(v) {
   const s = safeUrl(v);
   if (!/^https:/.test(s)) return '';
@@ -61,7 +73,7 @@ function cleanProps(type, p) {
     alt_pt: LINE(p.alt_pt, 200), alt_en: LINE(p.alt_en, 200),
   };
   if (type === 'image' || type === 'gif') { o.src = safeUrl(p.src, { allowId: true }); o.fit = p.fit === 'contain' ? 'contain' : 'cover'; o.credit = LINE(p.credit, 160); }
-  if (type === 'video') { o.src = safeUrl(p.src); o.poster = safeUrl(p.poster, { allowId: true }); o.autoplay = p.autoplay !== false; o.loop = p.loop !== false; o.muted = true; o.controls = p.controls === true; o.fit = p.fit === 'contain' ? 'contain' : 'cover'; }
+  if (type === 'video') { o.src = mediaUrl(p.src); o.poster = safeUrl(p.poster, { allowId: true }); o.autoplay = p.autoplay !== false; o.loop = p.loop !== false; o.muted = true; o.controls = p.controls === true; o.fit = p.fit === 'contain' ? 'contain' : 'cover'; }
   if (type === 'svg') o.svg = cleanSvg(p.svg);
   if (type === 'shape') o.shape = SHAPES[p.shape] ? p.shape : 'rect';
   if (type === 'embed') { o.src = embedUrl(p.src); o.title = LINE(p.title, 120); }

@@ -14,7 +14,7 @@
         </template>
         <template v-else-if="e.type === 'svg'"><img v-if="svgData(e.props.svg)" class="le-svg" :src="svgData(e.props.svg)" :alt="e.props.alt_pt || ''" draggable="false" /><span v-else class="le-empty">SVG</span></template>
         <template v-else-if="e.type === 'video'">
-          <video v-if="vsrc(e) && !editing" :src="vsrc(e)" :poster="e.props.poster ? res(e.props.poster) : undefined" :autoplay="e.props.autoplay !== false" :loop="e.props.loop !== false" muted playsinline preload="metadata" :controls="e.props.controls === true" :style="{ objectFit: e.props.fit || 'cover', borderRadius: radius(e) }" />
+          <video v-if="vsrc(e) && !editing" :src="vsrc(e)" :poster="e.props.poster ? mediaSrc(e.props.poster) : undefined" :autoplay="e.props.autoplay !== false" :loop="e.props.loop !== false" muted playsinline preload="metadata" :controls="e.props.controls === true" :style="{ objectFit: e.props.fit || 'cover', borderRadius: radius(e) }" />
           <span v-else class="le-empty">{{ vsrc(e) ? 'Vídeo (pausado no editor)' : 'Vídeo' }}</span>
         </template>
         <template v-else-if="e.type === 'shape'"><div class="le-shape" :class="`s-${e.props.shape || 'rect'}`" :style="shape(e)" /></template>
@@ -39,7 +39,20 @@ const res = (v: string) => resolveSrc(v, { img: imgFn, api: apiBase, site: cfg.a
 const sorted = computed(() => [...(props.doc?.els || [])].sort((a, b) => a.z - b.z))
 const show = (e: LayoutEl) => props.editing || !(props.bp === 'auto' ? false : boxOf(e, props.bp).hide)
 const src = (e: LayoutEl) => res(String(e.props.src || ''))
-const vsrc = (e: LayoutEl) => { const s = safeUrl(e.props.src); return /^https:/.test(s) ? s : s.startsWith('/') ? res(s) : '' }
+// Vídeo do layout só pode ser mídia nossa: caminho do site, nosso domínio ou nosso worker. Qualquer URL
+// de fora é descartada no render, então o bloco fica vazio em vez de baixar bytes de terceiro.
+const OWN_MEDIA = [/(^|\.)vulcao\.org$/i, /^vulcan-preview\.earthguardians-host\.workers\.dev$/i]
+const mediaSrc = (v: string) => {
+  const s = safeUrl(v, { allowId: true })
+  if (!s) return ''
+  if (/^(img|up):/.test(s) || s.startsWith('/')) return res(s)
+  try {
+    const u = new URL(s, location.origin)
+    if (u.origin === location.origin) return u.href
+    return OWN_MEDIA.some((re) => re.test(u.hostname)) ? u.href : ''
+  } catch { return '' }
+}
+const vsrc = (e: LayoutEl) => mediaSrc(e.props.src)
 const linkable = (e: LayoutEl) => !props.editing && !!safeUrl(e.props.href, { allowHash: true })
 const live = (e: LayoutEl) => !props.editing && (e.type === 'html' || e.type === 'embed' || e.type === 'video' || linkable(e) || e.type === 'button')
 const linkAttrs = (e: LayoutEl) => props.editing ? {} : { href: safeUrl(e.props.href, { allowHash: true }) || undefined, ...(e.props.ext ? { target: '_blank', rel: 'noopener noreferrer' } : {}) }
