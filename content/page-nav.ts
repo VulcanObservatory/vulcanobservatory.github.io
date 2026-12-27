@@ -33,9 +33,17 @@ export const CITY_NAV: XpNavGroup[] = [
   { g: 'Agora', items: [it('mp-noticias', 'Notícias', I.news), it('mp-camara', 'Câmara', I.city), it('mp-fotos', 'Fotos', I.cam), it('mp-vida', 'Espécies', I.leaf), it('mp-cultura', 'Cultura', I.pin)] },
   { g: 'Origem dos dados', items: [it('mp-fontes', 'Fontes', I.book)] },
 ]
+export const BARRAGENS_NAV: XpNavGroup[] = [
+  { g: 'Mapa', items: [it('mapa', 'Três escalas', I.map)] },
+  { g: 'Planalto alcalino', items: [it('planalto', 'As 16 do planalto', I.mtn)] },
+  { g: 'País', items: [it('pais', 'Quadro do país', I.num), it('lista', 'As 75, nominalmente', I.list)] },
+  { g: 'Água', items: [it('trajeto', 'Caldeira ao Prata', I.drop), it('regua', 'Mariana e Brumadinho', I.clock)] },
+  { g: 'Origem dos dados', items: [it('glossario', 'Glossário', I.book), it('fontes', 'Fontes', I.book)] },
+]
 export function navFor(path: string): XpNavGroup[] {
   const p = path.replace(/^\/Vulcan-Observatory/, '').replace(/\/+$/, '') || '/'
   if (p === '/') return HOME_NAV
+  if (p === '/barragens') return BARRAGENS_NAV
   if (p === '/explorar') return XP_NAV
   if (p.startsWith('/municipio/')) return CITY_NAV
   return []
