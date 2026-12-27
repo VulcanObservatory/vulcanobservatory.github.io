@@ -1,8 +1,5 @@
 name: Jornal do Vulcão (PDF semanal e mensal)
 on:
-  schedule:
-    - cron: '30 11 * * 0'   # domingo 08:30 BRT: edição semanal
-    - cron: '0 12 1 * *'    # dia 1, 09:00 BRT: edição mensal do mês anterior
   workflow_dispatch:
     inputs:
       kind: { description: 'weekly ou monthly', default: 'weekly', required: true }

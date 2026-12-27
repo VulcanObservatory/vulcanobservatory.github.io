@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  # Reconstrução diária para acompanhar os dados da produção.
+  schedule: [{ cron: '30 9 * * *' }]
   repository_dispatch:
     types: [vulcan-public-data-updated]
 permissions: { contents: read, pages: write, id-token: write }
@@ -22,6 +24,21 @@ jobs:
         with:
           path: tools-art/corta/public/model
           key: corta-voz-v1-${{ hashFiles('tools-art/corta/weights.json') }}
+      # O espelho não coleta: ele publica os mesmos dados da produção.
+      - name: Dados publicados pela produção
+        run: |
+          set -uo pipefail
+          if ! git clone --quiet --depth=1 --filter=blob:none --sparse https://github.com/guardioesdaterra/Vulcan-Observatory.git /tmp/prod; then
+            echo "::warning::Produção indisponível; publicando com o snapshot de dados deste repositório"
+            exit 0
+          fi
+          if ! git -C /tmp/prod sparse-checkout set public/data public/jornal >/dev/null; then
+            echo "::warning::Não foi possível ler os dados da produção; mantendo o snapshot deste repositório"
+            exit 0
+          fi
+          rsync -a --delete /tmp/prod/public/data/ public/data/
+          rsync -a /tmp/prod/public/jornal/ public/jornal/
+          echo "Dados da produção no commit $(git -C /tmp/prod rev-parse HEAD)"
       - run: pnpm generate
         env:
           NUXT_APP_BASE_URL: '/'

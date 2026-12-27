@@ -1,7 +1,6 @@
 name: Collect institutional items (INB, CNEN, ANSN, LAPOC) daily
 # Reads official sites only (sitemaps, list pages, RSS); a handful of requests per day.
 on:
-  schedule: [{ cron: '23 7 * * *' }]
   workflow_dispatch:
 permissions: { contents: write }
 jobs:
