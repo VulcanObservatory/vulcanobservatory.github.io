@@ -73,9 +73,11 @@ export function damLevelKey(d?: { level?: DamLevel } | null) {
 export function damLevelLabel(d?: { level?: DamLevel } | null) {
   return (d?.level && DAM_LEVEL_LABEL[d.level]) || 'Com PAE, sem nível'
 }
-export function damVolume(v?: number | null) {
+export function damVolume(v?: number | null, en = false) {
   if (v == null) return '—'
-  return v >= 1e6 ? `${(v / 1e6).toFixed(2).replace('.', ',')} mi m³` : `${Math.round(v).toLocaleString('pt-BR')} m³`
+  const dec = (n: number) => (en ? n.toFixed(2) : n.toFixed(2).replace('.', ','))
+  if (v >= 1e6) return en ? `${dec(v / 1e6)} million m³` : `${dec(v / 1e6)} mi m³`
+  return `${Math.round(v).toLocaleString(en ? 'en-US' : 'pt-BR')} m³`
 }
 export function damDate(iso?: string) {
   if (!iso) return ''

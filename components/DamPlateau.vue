@@ -1,16 +1,16 @@
 <template>
   <div class="dp">
     <div class="dp-canvas-wrap">
-      <canvas ref="cv" class="dp-canvas" role="img" aria-label="Mapa em ASCII das 16 estruturas do planalto alcalino: três da INB em Caldas, nove áreas de resíduo de bauxita da Alcoa, três reservatórios do DME e a Campo do Meio" />
+      <canvas ref="cv" class="dp-canvas" role="img" :aria-label="L('Mapa em ASCII das 16 estruturas do planalto alcalino: três da INB em Caldas, nove áreas de resíduo de bauxita da Alcoa, três reservatórios do DME e a Campo do Meio', 'ASCII map of the 16 structures of the alkaline plateau: three from INB in Caldas, nine Alcoa bauxite residue areas, three DME reservoirs and Campo do Meio')" />
     </div>
     <div class="dp-leg">
       <ul>
-        <li><i style="background:#ffb020" />INB · 3 (duas em Emergência 1)</li>
-        <li><i style="background:#5fd08f" />Alcoa · 9 áreas de bauxita</li>
-        <li><i style="background:#f5efe8" />DME · 3 reservatórios</li>
-        <li><i style="background:#7d7570" />Curimbaba · 1, sem coordenada</li>
+        <li><i style="background:#ffb020" />{{ L('INB · 3 (duas em Emergência 1)', 'INB · 3 (two at Emergency 1)') }}</li>
+        <li><i style="background:#5fd08f" />{{ L('Alcoa · 9 áreas de bauxita', 'Alcoa · 9 bauxite areas') }}</li>
+        <li><i style="background:#f5efe8" />{{ L('DME · 3 reservatórios', 'DME · 3 reservoirs') }}</li>
+        <li><i style="background:#7d7570" />{{ L('Curimbaba · 1, sem coordenada', 'Curimbaba · 1, no coordinate') }}</li>
       </ul>
-      <p class="dp-note">As nove áreas de resíduo de bauxita da Alcoa dividem o centroide da planta (<code>geo_precision: planta</code>): no mapa viram um marcador só, com o número dentro. As três da INB e os três reservatórios do DME têm ponto próprio.</p>
+      <p class="dp-note">{{ L('As nove áreas de resíduo de bauxita da Alcoa dividem o centroide da planta', "Alcoa's nine bauxite residue areas share the plant centroid") }} (<code>geo_precision: planta</code>): {{ L('no mapa viram um marcador só, com o número dentro. As três da INB e os três reservatórios do DME têm ponto próprio.', 'on the map they become a single marker with the count inside. The three INB structures and the three DME reservoirs each have their own point.') }}</p>
     </div>
   </div>
 </template>
@@ -24,6 +24,9 @@ const props = defineProps<{
   route: DamPath | null
   geo: DamGeo | null
 }>()
+const { locale } = useLocale()
+const en = computed(() => locale.value === 'en')
+const L = (pt: string, enTxt: string) => (en.value ? enTxt : pt)
 
 const cv = ref<HTMLCanvasElement | null>(null)
 let ctx: CanvasRenderingContext2D | null = null
@@ -172,7 +175,7 @@ function draw() {
 
   ctx.font = `${f - 1}px 'Space Mono', ui-monospace, monospace`
   ctx.fillStyle = 'rgba(245,239,232,.4)'
-  ctx.fillText('CURIMBABA · CAMPO DO MEIO — SEM COORDENADA PÚBLICA', 12, H - ch - 4)
+  ctx.fillText(L('CURIMBABA · CAMPO DO MEIO — SEM COORDENADA PÚBLICA', 'CURIMBABA · CAMPO DO MEIO — NO PUBLIC COORDINATE'), 12, H - ch - 4)
 }
 
 onMounted(() => {

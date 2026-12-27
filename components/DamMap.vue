@@ -1,7 +1,7 @@
 <template>
   <div class="dm">
     <div class="dm-bar">
-      <div class="dm-layers" role="group" aria-label="Escala do mapa">
+      <div class="dm-layers" role="group" :aria-label="en ? 'Map scale' : 'Escala do mapa'">
         <button v-for="l in LAYERS" :key="l.id" type="button" class="dm-chip" :class="{ on: layer === l.id }" :aria-pressed="layer === l.id" @click="setLayer(l.id)">{{ l.label }}</button>
       </div>
       <p class="dm-hint mono">{{ hint }}</p>
@@ -10,11 +10,11 @@
       <div class="dm-canvas-wrap">
         <canvas ref="cv" class="dm-canvas" role="img" :aria-label="ariaLabel" @click="pick" />
         <ul class="dm-legend">
-          <li><i style="background:#ff3b12" />Emergência 3 · {{ counts.NE3 }}</li>
-          <li><i style="background:#ff6a2a" />Emergência 2 · {{ counts.NE2 }}</li>
-          <li><i style="background:#ffb020" />Emergência 1 · {{ counts.NE1 }}</li>
-          <li><i style="background:#8f7a3a" />Alerta · {{ counts.AL }}</li>
-          <li><i style="background:#5fd08f" />Com PAE, sem nível · 12</li>
+          <li><i style="background:#ff3b12" />{{ L('Emergência 3', 'Emergency 3') }} · {{ counts.NE3 }}</li>
+          <li><i style="background:#ff6a2a" />{{ L('Emergência 2', 'Emergency 2') }} · {{ counts.NE2 }}</li>
+          <li><i style="background:#ffb020" />{{ L('Emergência 1', 'Emergency 1') }} · {{ counts.NE1 }}</li>
+          <li><i style="background:#8f7a3a" />{{ L('Alerta', 'Alert') }} · {{ counts.AL }}</li>
+          <li><i style="background:#5fd08f" />{{ L('Com PAE, sem nível', 'With emergency plan, no level') }} · 12</li>
         </ul>
       </div>
       <aside v-if="selected" class="dm-ficha" aria-live="polite">
@@ -22,17 +22,17 @@
         <h3 class="display">{{ selected.name }}</h3>
         <p class="dm-who">{{ ownerName(selected.owner) }} · {{ title(selected.municipality || '') }} ({{ selected.uf }})</p>
         <dl class="dm-kv">
-          <dt>Empreendedor</dt><dd>{{ selected.owner || '—' }}</dd>
-          <dt>CRI · risco</dt><dd>{{ selected.cri || '—' }}</dd>
-          <dt>DPA · dano potencial</dt><dd>{{ selected.dpa || '—' }}</dd>
-          <dt>Volume</dt><dd>{{ damVolume(selected.volume_m3) }}</dd>
-          <dt>Tipo · estrutura</dt><dd>{{ [selected.type, selected.structure].filter(Boolean).join(' · ') || '—' }}</dd>
-          <dt>PAEBM</dt><dd>{{ selected.paebm == null ? '—' : selected.paebm ? 'Sim' : 'Não' }}</dd>
-          <dt>DCE</dt><dd>{{ selected.dce_at || '—' }}</dd>
-          <dt>Pessoas a jusante</dt><dd>{{ selected.people_downstream || 'não declarado' }}</dd>
-          <dt>Precisão da geo</dt><dd>{{ selected.geo_precision || 'município' }}</dd>
+          <dt>{{ L('Empreendedor', 'Operator') }}</dt><dd>{{ selected.owner || '—' }}</dd>
+          <dt><DamTerm term="cri">{{ L('CRI · risco', 'CRI · risk') }}</DamTerm></dt><dd>{{ damValue(selected.cri, en) || '—' }}</dd>
+          <dt><DamTerm term="dpa">{{ L('DPA · dano potencial', 'DPA · potential damage') }}</DamTerm></dt><dd>{{ damValue(selected.dpa, en) || '—' }}</dd>
+          <dt>{{ L('Volume', 'Volume') }}</dt><dd>{{ damVolume(selected.volume_m3, en) }}</dd>
+          <dt>{{ L('Tipo · estrutura', 'Type · structure') }}</dt><dd>{{ [damValue(selected.type, en), damValue(selected.structure, en)].filter(Boolean).join(' · ') || '—' }}</dd>
+          <dt><DamTerm term="paebm">PAEBM</DamTerm></dt><dd>{{ selected.paebm == null ? '—' : selected.paebm ? (en ? 'Yes' : 'Sim') : (en ? 'No' : 'Não') }}</dd>
+          <dt><DamTerm term="dce">DCE</DamTerm></dt><dd>{{ selected.dce_at || '—' }}</dd>
+          <dt><DamTerm term="jusante">{{ L('Pessoas a jusante', 'People downstream') }}</DamTerm></dt><dd>{{ selected.people_downstream || L('não declarado', 'not declared') }}</dd>
+          <dt>{{ L('Precisão da geo', 'Geo precision') }}</dt><dd>{{ damValue(selected.geo_precision, en) || L('município', 'municipality') }}</dd>
         </dl>
-        <p class="dm-src mono">{{ selected.geo_source || 'SIGBM/ANM' }} · registro de {{ generatedAt }}</p>
+        <p class="dm-src mono">{{ selected.geo_source || 'SIGBM/ANM' }} · {{ en ? 'record of' : 'registro de' }} {{ generatedAt }}</p>
       </aside>
     </div>
   </div>
@@ -41,6 +41,7 @@
 <script setup lang="ts">
 import type { Dam, DamGeo } from '~/composables/useDamRegistry'
 import { DAM_LEVEL_COLOR, damLevelKey, damLevelLabel, damVolume } from '~/composables/useDamRegistry'
+import { damValue } from '~/composables/useDamGlossary'
 
 const props = defineProps<{
   country: Dam[]
@@ -51,23 +52,33 @@ const props = defineProps<{
 }>()
 
 type LayerId = 'pais' | 'regiao' | 'caldeira'
-const LAYERS: { id: LayerId; label: string }[] = [
-  { id: 'pais', label: 'País · 75' },
-  { id: 'regiao', label: 'Planalto · 16' },
-  { id: 'caldeira', label: 'Caldeira · 3' },
-]
+const { locale } = useLocale()
+const en = computed(() => locale.value === 'en')
+const L = (pt: string, enTxt: string) => (en.value ? enTxt : pt)
+const LAYERS = computed<{ id: LayerId; label: string }[]>(() => [
+  { id: 'pais', label: L('País · 75', 'Country · 75') },
+  { id: 'regiao', label: L('Planalto · 16', 'Plateau · 16') },
+  { id: 'caldeira', label: L('Caldeira · 3', 'Caldera · 3') },
+])
 const layer = ref<LayerId>('pais')
 const cv = ref<HTMLCanvasElement | null>(null)
 const selected = ref<Dam | null>(null)
-const hint = ref('clique numa marca')
+const HINT = () => L('clique numa marca', 'tap a marker')
+const hint = ref(HINT())
+watch(locale, () => { hint.value = HINT() })
 const counts = computed(() => {
   const acc: Record<string, number> = { NE3: 0, NE2: 0, NE1: 0, AL: 0 }
   for (const d of props.country) acc[damLevelKey(d)] = (acc[damLevelKey(d)] || 0) + 1
   return acc
 })
 const levelKey = computed(() => damLevelKey(selected.value))
-const levelLabel = computed(() => damLevelLabel(selected.value))
-const ariaLabel = computed(() => `Mapa em ASCII com as ${props.country.length} barragens em nível de alerta ou emergência no Brasil`)
+const LEVEL_EN: Record<string, string> = { NE3: 'Emergency 3', NE2: 'Emergency 2', NE1: 'Emergency 1', AL: 'Alert' }
+const levelLabel = computed(() => (en.value ? LEVEL_EN[levelKey.value] || damLevelLabel(selected.value) : damLevelLabel(selected.value)))
+const ariaLabel = computed(() =>
+  en.value
+    ? `ASCII map with the ${props.country.length} dams at alert or emergency level in Brazil`
+    : `Mapa em ASCII com as ${props.country.length} barragens em nível de alerta ou emergência no Brasil`,
+)
 
 const BBOX: Record<LayerId, { w: number; e: number; n: number; s: number }> = {
   pais: { w: -74, e: -32, n: 5.6, s: -34.5 },
@@ -135,16 +146,41 @@ function size() {
 
 function drawRivers(keys: string[], color: string, b: typeof BBOX.pais) {
   if (!ctx || !props.geo) return
-  ctx.fillStyle = color
+  ctx.strokeStyle = color
+  ctx.lineWidth = 1
+  ctx.lineJoin = 'round'
   for (const key of keys) {
     const segs = props.geo.rivers[key]
     if (!segs) continue
     for (const seg of segs) {
+      if (!seg || seg.length < 2) continue
+      ctx.beginPath()
       for (let n = 0; n < seg.length; n += 1) {
         const [x, y] = proj(seg[n][1], seg[n][0], b)
-        if (x > 0 && x < W && y > 0 && y < H) ctx.fillText('~', x, y)
+        if (n === 0) ctx.moveTo(x, y)
+        else ctx.lineTo(x, y)
       }
+      ctx.stroke()
     }
+  }
+}
+
+// contorno do país em traço contínuo: os pontos de ASCII sozinhos somem em tela pequena
+function drawCoast(b: typeof BBOX.pais) {
+  if (!ctx || !props.geo) return
+  ctx.strokeStyle = 'rgba(245,239,232,.5)'
+  ctx.lineWidth = 1
+  ctx.lineJoin = 'round'
+  for (const poly of props.geo.brazil) {
+    if (!poly || poly.length < 3) continue
+    ctx.beginPath()
+    for (let n = 0; n < poly.length; n += 1) {
+      const [x, y] = proj(poly[n][1], poly[n][0], b)
+      if (n === 0) ctx.moveTo(x, y)
+      else ctx.lineTo(x, y)
+    }
+    ctx.closePath()
+    ctx.stroke()
   }
 }
 
@@ -168,19 +204,22 @@ function draw() {
         const lat = b.n - (j * CH + CH / 2 - OY) / SY
         if (!inBrazil(lat, lon)) continue
         const edge = !inBrazil(lat + dLat, lon) || !inBrazil(lat - dLat, lon) || !inBrazil(lat, lon + dLon) || !inBrazil(lat, lon - dLon)
+        const r = Math.abs(Math.sin(i * 127.1 + j * 311.7) * 43758.5453) % 1
         if (edge) {
-          ctx.fillStyle = 'rgba(245,239,232,.9)'
-          ctx.fillText('•', i * CW, j * CH)
+          if (r > 0.35) {
+            ctx.fillStyle = 'rgba(245,239,232,.3)'
+            ctx.fillText('·', i * CW, j * CH)
+          }
           continue
         }
-        const r = Math.abs(Math.sin(i * 127.1 + j * 311.7) * 43758.5453) % 1
         if (r > 0.3) {
-          ctx.fillStyle = 'rgba(245,239,232,.13)'
+          ctx.fillStyle = 'rgba(245,239,232,.16)'
           ctx.fillText(r > 0.86 ? ':' : '·', i * CW, j * CH)
         }
       }
     }
-    drawRivers(['Paraná', 'Paranaíba', 'Grande', 'Pardo', 'São  Francisco', 'Doce', 'Tietê'], 'rgba(95,208,143,.42)', b)
+    drawCoast(b)
+    drawRivers(['Paraná', 'Paranaíba', 'Grande', 'Pardo', 'São  Francisco', 'Doce', 'Tietê'], 'rgba(95,208,143,.55)', b)
   } else {
     const cols = Math.floor(W / CW)
     const rows = Math.floor(H / CH)
@@ -190,7 +229,7 @@ function draw() {
         ctx.fillText('+', i * CW, j * CH)
       }
     }
-    drawRivers(['Pardo', 'Grande', 'Verde'], 'rgba(95,208,143,.5)', b)
+    drawRivers(['Pardo', 'Grande', 'Verde'], 'rgba(95,208,143,.6)', b)
     if (layer.value === 'regiao') {
       const [cx, cy] = proj(-21.925, -46.72, b)
       const ry = (150 / 111) * SY
@@ -287,7 +326,7 @@ function setLayer(id: LayerId) {
   layer.value = id
   const pool = id === 'pais' ? props.country : id === 'regiao' ? props.region : props.region.filter((d) => (d.municipality || '').toUpperCase() === 'CALDAS')
   if (!selected.value || !pool.some((d) => d.name === selected.value!.name)) selected.value = pool[0] || null
-  hint.value = 'clique numa marca'
+  hint.value = HINT()
   draw()
 }
 
@@ -309,7 +348,7 @@ function pick(e: MouseEvent) {
   if (!best || bd > (W < 620 ? 2400 : 900)) return
   const i = best.items.findIndex((q) => q.name === selected.value?.name)
   selected.value = best.items.length > 1 ? best.items[(i + 1) % best.items.length] : best.d
-  hint.value = best.items.length > 1 ? `grupo de ${best.items.length} · clique para o próximo` : 'clique numa marca'
+  hint.value = best.items.length > 1 ? L(`grupo de ${best.items.length} · clique para o próximo`, `${best.items.length} in this group · tap for the next`) : HINT()
   draw()
 }
 

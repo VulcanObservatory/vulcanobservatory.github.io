@@ -2,19 +2,19 @@
   <div class="dr">
     <div class="dr-left">
       <div class="dr-canvas-wrap">
-        <canvas ref="cv" class="dr-canvas" role="img" aria-label="Mapa em ASCII do trajeto da água entre a caldeira, em Poços de Caldas, e o estuário do Prata, com as cidades e barragens do caminho" />
+        <canvas ref="cv" class="dr-canvas" role="img" :aria-label="L('Mapa em ASCII do trajeto da água entre a caldeira, em Poços de Caldas, e o estuário do Prata, com as cidades e barragens do caminho', 'ASCII map of the water route from the caldera in Poços de Caldas to the Prata estuary, with the cities and dams along the way')" />
       </div>
       <div class="dr-ruler">
-        <label class="mono" for="dr-day">dia</label>
+        <label class="mono" for="dr-day">{{ L('dia', 'day') }}</label>
         <input id="dr-day" v-model.number="day" type="range" min="0" :max="maxDay" step="1" @input="draw" />
         <output class="mono">{{ kmLabel }}</output>
       </div>
     </div>
     <ol class="dr-nodes">
       <li v-for="n in route?.nodes || []" :key="n.name" :class="{ hit: n.km <= km }">
-        <b class="mono">{{ n.km.toLocaleString('pt-BR') }} km</b>
+        <b class="mono">{{ nf.format(n.km) }} km</b>
         <span>{{ n.name }}</span>
-        <i class="mono">{{ n.type }}</i>
+        <i class="mono">{{ typeLabel(n.type) }}</i>
       </li>
     </ol>
   </div>
@@ -24,6 +24,12 @@
 import type { DamGeo, DamPath } from '~/composables/useDamRegistry'
 
 const props = defineProps<{ route: DamPath | null; geo: DamGeo | null }>()
+const { locale } = useLocale()
+const en = computed(() => locale.value === 'en')
+const L = (pt: string, enTxt: string) => (en.value ? enTxt : pt)
+const TYPE_EN: Record<string, string> = { origem: 'origin', foz: 'mouth', barragem: 'dam', cidade: 'city' }
+const typeLabel = (t: string) => (en.value ? TYPE_EN[t] || t : t)
+const nf = computed(() => new Intl.NumberFormat(en.value ? 'en-US' : 'pt-BR'))
 const SPEED_KMH = 1.7 // velocidade medida no Rio Doce depois de Mariana (Ibama, 663 km em 16 dias)
 const cv = ref<HTMLCanvasElement | null>(null)
 const day = ref(0)
@@ -31,7 +37,7 @@ const maxDay = computed(() => Math.ceil((props.route?.total_km ?? 3236) / (24 * 
 const km = computed(() => Math.min(props.route?.total_km ?? 3236, day.value * 24 * SPEED_KMH))
 const kmLabel = computed(() => {
   const reached = (props.route?.nodes || []).filter((n) => n.km <= km.value).slice(-1)[0]
-  return `${Math.round(km.value).toLocaleString('pt-BR')} km · ${reached ? reached.name : 'caldeira'}`
+  return `${nf.value.format(Math.round(km.value))} km · ${reached ? reached.name : L('caldeira', 'caldera')}`
 })
 
 let ctx: CanvasRenderingContext2D | null = null
@@ -136,7 +142,7 @@ function draw() {
 
   ctx.font = `${f - 1}px 'Space Mono', ui-monospace, monospace`
   ctx.fillStyle = 'rgba(245,239,232,.45)'
-  ctx.fillText(`${Math.round(km.value).toLocaleString('pt-BR')} km · dia ${day.value}`, 14, H - 20)
+  ctx.fillText(`${nf.value.format(Math.round(km.value))} km · ${L('dia', 'day')} ${day.value}`, 14, H - 20)
 }
 
 onMounted(() => {
