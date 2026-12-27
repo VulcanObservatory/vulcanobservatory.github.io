@@ -15,7 +15,8 @@
         <template v-else-if="e.type === 'svg'"><img v-if="svgData(e.props.svg)" class="le-svg" :src="svgData(e.props.svg)" :alt="e.props.alt_pt || ''" draggable="false" /><span v-else class="le-empty">SVG</span></template>
         <template v-else-if="e.type === 'video'">
           <video v-if="vsrc(e) && !editing" :src="vsrc(e)" :poster="e.props.poster ? mediaSrc(e.props.poster) : undefined" :autoplay="e.props.autoplay !== false" :loop="e.props.loop !== false" muted playsinline preload="metadata" :controls="e.props.controls === true" :style="{ objectFit: e.props.fit || 'cover', borderRadius: radius(e) }" />
-          <span v-else class="le-empty">{{ vsrc(e) ? 'Vídeo (pausado no editor)' : 'Vídeo' }}</span>
+          <img v-else-if="!editing && e.props.poster && mediaSrc(e.props.poster)" class="le-fill" :src="mediaSrc(e.props.poster)" alt="" />
+          <span v-else-if="editing" class="le-empty">{{ vsrc(e) ? 'Vídeo (pausado no editor)' : 'Vídeo' }}</span>
         </template>
         <template v-else-if="e.type === 'shape'"><div class="le-shape" :class="`s-${e.props.shape || 'rect'}`" :style="shape(e)" /></template>
         <template v-else-if="e.type === 'embed'">
