@@ -12,7 +12,7 @@
       <!-- Visual layouts: one layer for the hero shell and one per highlight, each saved and published on its own. Empty or missing = the hero stays as it was. -->
       <div v-if="shell" class="hs-lay hs-lay-shell" aria-hidden="false"><LayoutStage :doc="shell" :lang="locale" /></div>
       <div v-for="(s, i) in slides" v-show="i === cur" :key="'L' + s.id" class="hs-lay"><LayoutStage v-if="slideDoc(s.id)" :doc="slideDoc(s.id)" :lang="locale" /></div>
-      <template v-for="(s, i) in slides" :key="'R' + s.id"><HeroReel v-if="s.layout === 'reel' && s.reel" :src="reelSrc(s.reel)" :poster="reelPoster(s)" :fallback="bgSrc(s)" :active="i === cur" :label="s.title" /></template>
+      <template v-for="(s, i) in slides" :key="'R' + s.id"><HeroReel v-if="s.layout === 'reel' && ownReel(s.reel)" :src="reelSrc(s.reel)" :poster="reelPoster(s)" :fallback="bgSrc(s)" :active="i === cur" :label="s.title" /></template>
     </div>
     <div class="hs-card" aria-live="off">
       <p class="mono hs-k">{{ t('Destaques da Região') }} · {{ String(cur + 1).padStart(2, '0') }} / {{ String(slides.length).padStart(2, '0') }}</p>
@@ -54,14 +54,27 @@ const res = (v: string) => resolveSrc(v, { img, api: apiBase, site: cfg.app.base
 const bgSrc = (s: HeroSlide) => { const own = slideDoc(s.id)?.bg, sh = shell.value?.bg; const pick = own?.replace && own.img ? own.img : sh?.replace && sh.img ? sh.img : ''; return pick ? res(pick) : img(s.img) }
 const shadeA = (i: number) => { const s = props.slides[i]; return s ? Math.min(0.9, (slideDoc(s.id)?.bg.shade || 0) + (shell.value?.bg.shade || 0)) : 0 }
 const baseURL = cfg.app.baseURL.replace(/\/$/, '')
-const reelSrc = (u: string) => u.startsWith('/videos/') ? baseURL + u : (u.startsWith('/media/') ? apiBase : '') + u
+// Um reel só pode ser mídia nossa: /videos/ do repositório, /media/ do nosso espelho, ou algo no nosso domínio.
+// O layout do hero já guardou uma vez uma amostra de terceiro (file-examples.com); qualquer URL de fora é
+// descartada aqui e o slide fica com o próprio poster, que é sempre uma imagem nossa.
+const OWN_HOSTS = [/(^|\.)vulcao\.org$/i, /^vulcan-preview\.earthguardians-host\.workers\.dev$/i]
+const ownReel = (u?: string) => {
+  if (!u) return ''
+  if (/^\/(videos|media|img)\//.test(u)) return u
+  try {
+    const abs = new URL(u, location.origin)
+    if (abs.origin === location.origin) return abs.pathname + abs.search
+    return OWN_HOSTS.some((re) => re.test(abs.hostname)) ? abs.href : ''
+  } catch { return '' }
+}
+const reelSrc = (u?: string) => { const own = ownReel(u); if (!own) return ''; return own.startsWith('/videos/') ? baseURL + own : (own.startsWith('/media/') ? apiBase : '') + own }
 // A reel at /videos/name.mp4 uses /videos/name.jpg as its poster when present; otherwise the slide image.
 const reelPoster = (s: HeroSlide) => (s.reel?.startsWith('/videos/') && /\.mp4$/.test(s.reel) ? baseURL + s.reel.replace(/\.mp4$/, '.jpg') : bgSrc(s))
 const rootEl = ref<HTMLElement>(), heroOn = useOnScreen(rootEl, '0px')
 const cur = ref(0), hold = ref(false), paused = ref(false), mounted = ref(false)
 const reduce = usePreferredReducedMotion(), visibility = useDocumentVisibility()
 const auto = computed(() => mounted.value && reduce.value !== 'reduce' && props.slides.length > 1)
-const isReel = computed(() => !!(props.slides[cur.value]?.layout === 'reel' && props.slides[cur.value]?.reel))
+const isReel = computed(() => { const s = props.slides[cur.value]; return !!(s?.layout === 'reel' && ownReel(s.reel)) })
 // Opacity does not take full-screen images out of the lazy-loading viewport.
 // Only request the selected background. Keep the prior image under the incoming
 // one until it decodes and fades in; rapid selections cannot reveal a stale result.
