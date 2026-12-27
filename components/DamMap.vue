@@ -359,6 +359,8 @@ onMounted(() => {
 })
 onBeforeUnmount(() => window.removeEventListener('resize', size))
 watch(() => props.country.length, () => nextTick(size))
+// o geo (contorno do país e rios) chega depois do primeiro desenho: sem isto o mapa fica só com as marcas
+watch(() => props.geo, () => nextTick(size))
 </script>
 
 <style scoped>
