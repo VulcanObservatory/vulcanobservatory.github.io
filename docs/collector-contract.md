@@ -18,3 +18,9 @@ Estados: `ok`, `empty` (resposta válida sem itens), `partial` (alguma entrada f
 ## Publicação e testes
 
 Guarde separadamente três evidências: execução no runner, atualização no Git, deploy que serve o mesmo SHA. Não confunda Actions verde com saída publicada. Teste retenção e parsing com entradas sintéticas e sem acesso ao produtor. Gatilhos, gates e destinos existentes não são habilitados por estas regras. O primeiro resultado em ambiente real deve vir da próxima coleta já autorizada, não de um disparo criado para teste.
+
+### Manchetes: um contrato de escrita
+
+A coleta diária e a de manchetes usam `scripts/headline-publication.mjs` para montar em conjunto `entities.json`, `health.json` e `news-audit.json`. A diária também atualiza OSM e as linhas de saúde das suas outras fontes; a de manchetes não altera as demais entidades nem avança a data geral de coleta. As três saídas carregam o mesmo metadado de tentativa. Uma falha não avança a data das manchetes preservadas.
+
+Os dois workflows conservam seus horários e o acionamento manual. Eles dividem a trava de concorrência por ref (um em execução; o GitHub Actions pode substituir uma execução pendente por outra). Com a escrita habilitada, a coleta começa no `main` atual e não reaplica um snapshot se algum dos seus arquivos declarados mudou na origem depois do checkout. Mudanças em outros arquivos não bloqueiam a publicação. Nenhum gate de escrita é ativado por essa lógica.

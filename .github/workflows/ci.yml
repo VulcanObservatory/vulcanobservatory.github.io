@@ -14,6 +14,7 @@ jobs:
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
+      - run: bash scripts/test-collection-publish.sh
       - run: bash scripts/test-r2-upload.sh
       - run: python3 scripts/test-pages-cutover.py
       - run: pnpm typecheck

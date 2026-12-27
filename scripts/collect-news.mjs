@@ -2,11 +2,12 @@
 // Sources: municipal RSS, regional RSS (filtered), Bing News RSS and Google News RSS searches per city and topic.
 // Every candidate goes through news-filter.mjs. Cities that end up with fewer than MIN_PER_CITY headlines get a second,
 // wider round of queries and a looser (but still place + topic) rule. Rejected items are logged for audit.
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
 import { fetchPublic } from './public-fetch.mjs'
 import { scoreItem, decide } from './news-filter.mjs'
 import { headlineNoise } from '../utils/headlineNoise.mjs'
-import { reconcileHeadlines } from './collection-status.mjs'
+import { loadHeadlineSnapshot, writeHeadlineSnapshot } from './headline-publication.mjs'
 import { headlineId, officialDomain, ploneHeadlines, readHeadlineFeed } from './headline-sources.mjs'
 
 const cfg = JSON.parse(readFileSync(new URL('./news-sources.json', import.meta.url)))
@@ -145,20 +146,8 @@ export async function collectNews() {
   return { items: final, health, audit }
 }
 
-/** CLI: refresh only the headlines inside public/data (entities.json keeps every other entity untouched). */
-if (import.meta.url === `file://${process.argv[1]}`) {
-  const r = await collectNews()
-  mkdirSync('public/data', { recursive: true })
-  const f = 'public/data/entities.json'
-  const prev = existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : { entities: [] }
-  const { news, metadata, health, fresh } = reconcileHeadlines(prev, r)
-  if (!news.length) { console.error('no headlines or previous snapshot; leaving published files untouched'); process.exit(1) }
-  writeFileSync(f, JSON.stringify({ ...prev, ...(fresh ? { news_generated_at: metadata.attempted_at } : {}), news_collection: metadata, entities: [...prev.entities.filter((e) => e.type !== 'noticia'), ...news] }))
-  writeFileSync('public/data/news-audit.json', JSON.stringify({ ...r.audit, collection: metadata }))
-  const hf = 'public/data/health.json'
-  const h = existsSync(hf) ? JSON.parse(readFileSync(hf, 'utf8')) : { sources: [] }
-  const ids = new Set(health.map((x) => x.id))
-  h.sources = [...h.sources.filter((s) => !ids.has(s.id) && !String(s.id).startsWith('off-') && !['jornal-da-regiao', 'jornal-cidade-rc'].includes(s.id)), ...health]
-  writeFileSync(hf, JSON.stringify({ ...h, news_collection: metadata }))
-  console.log('headlines', metadata.status, 'fresh', fresh, 'retained', metadata.retained_count, 'rejected', r.audit.rejected)
+/** CLI: refresh only headlines; preserves places and unrelated source metadata. */
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const previous = loadHeadlineSnapshot()
+  writeHeadlineSnapshot(previous, await collectNews())
 }
