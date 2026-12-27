@@ -11,7 +11,7 @@
         </ul>
         <p v-else class="mono mut" role="status">{{ popDone ? t(`Dado indisponível no momento. Tente recarregar a página.`) : t(`Carregando…`) }}</p>
         <div class="fs-row" :class="(order.indexOf(id) + 1) % 2 ? 'fs-l' : 'fs-r'"><FaunaSil :id="SPC[(5 * order.indexOf(id) + 1) % 7]" /></div>
-        <p v-if="pop" class="mono xp-src">{{ t(`Fonte`) }}: <a :href="pop.source_url" target="_blank" rel="noopener">{{ pop.source }}</a> · {{ L('Referência fixa: Censo 2022', 'Fixed reference: 2022 Census') }} · {{ t(`coleta em`) }} {{ d(pop.fetched_at) }}</p>
+        <p v-if="pop" class="mono xp-src">{{ t(`Fonte`) }}: <a :href="pop.source_url" target="_blank" rel="noopener">{{ pop.source }}</a> · {{ t(`coleta em`) }} {{ d(pop.fetched_at) }}</p>
         <ContributeBtn kind="noticia" :note="'Dado sobre a região'" :text="t('Sugerir fonte')" sm />
       </template>
 
@@ -35,13 +35,12 @@
 
       <template v-else-if="id === 'agua'">
         <div class="chap mono"><b>{{ num('agua') }}</b><i /><span>{{ t(`Reservatórios do Rio Grande`) }}</span></div>
-        <h2 :id="'xp-h-' + id" class="display xp-h">{{ L('Energia armazenada nos reservatórios', 'Energy stored in the reservoirs') }}</h2>
+        <h2 :id="'xp-h-' + id" class="display xp-h">{{ t(`O nível da água, dia a dia`) }}</h2>
         <div class="fs-row" :class="(order.indexOf(id) + 0) % 2 ? 'fs-l' : 'fs-r'"><FaunaSil :id="SPC[(5 * order.indexOf(id) + 0) % 7]" /></div>
         <p class="xp-lede">{{ t(`Furnas e Caconde ficam na bacia do Rio Grande. O Rio Pardo, que nasce no planalto, deságua nele. O gráfico mostra a energia armazenada em cada reservatório, em porcentagem da capacidade, nos últimos 120 dias. O eixo vertical mostra só a faixa dos dados, indicada embaixo.`) }}</p>
         <div v-if="res" class="xp-res">
           <figure v-for="r in res.items" :key="r.reservoir">
             <figcaption><b class="display">{{ r.reservoir }}</b><span class="mono">{{ r.latest[1].toLocaleString(locale === 'en' ? 'en-GB' : 'pt-BR') }}% · {{ d(r.latest[0]) }}</span></figcaption>
-            <p v-if="now && dataFreshness(r.latest[0], 7, now) === 'stale'" class="mono xp-src">{{ L('Última medição há mais de 7 dias', 'Latest reading is more than 7 days old') }}</p>
             <svg viewBox="0 0 300 90" role="img" :aria-label="r.reservoir + ' ' + r.latest[1] + '%'" preserveAspectRatio="none">
               <path :d="line(r.series, rng(r.series))" fill="none" stroke="var(--acc)" stroke-width="2" vector-effect="non-scaling-stroke" />
               <line x1="0" y1="89" x2="300" y2="89" stroke="var(--hair)" /><line x1="0" y1="1" x2="300" y2="1" stroke="var(--hair)" stroke-dasharray="3 4" />
@@ -49,7 +48,7 @@
             <div class="mono xp-ax"><span>{{ d(r.series[0][0]) }}</span><span>{{ rng(r.series)[0] }}% - {{ rng(r.series)[1] }}%</span><span>{{ d(r.series.at(-1)[0]) }}</span></div>
           </figure>
         </div>
-        <p v-else class="mono mut" role="status">{{ resDone ? t(`Dado indisponível no momento. Tente recarregar a página.`) : t(`Carregando…`) }}</p>
+        <p v-else class="mono mut" role="status">{{ uniDone ? t(`Dado indisponível no momento. Tente recarregar a página.`) : t(`Carregando…`) }}</p>
         <div class="fs-row" :class="(order.indexOf(id) + 1) % 2 ? 'fs-l' : 'fs-r'"><FaunaSil :id="SPC[(5 * order.indexOf(id) + 1) % 7]" /></div>
         <p v-if="res" class="mono xp-src">{{ t(`Fonte`) }}: <a :href="res.source_url" target="_blank" rel="noopener">{{ res.source }}</a> · {{ t(`coleta em`) }} {{ d(res.fetched_at) }}</p>
         <p class="xp-note">{{ t(`Sem dado público legível por máquina sobre nascentes, outorgas de água, licenças ambientais da SEMAD e dados do DMAE. Se você tem um, use o botão.`) }}</p>
@@ -61,16 +60,16 @@
         <div class="chap mono"><b>{{ num('unidades') }}</b><i /><span>{{ t(`Áreas protegidas`) }}</span></div>
         <h2 :id="'xp-h-' + id" class="display xp-h">{{ t(`Unidades de conservação: registradas, em processo e propostas`) }}</h2>
         <div class="fs-row" :class="(order.indexOf(id) + 0) % 2 ? 'fs-l' : 'fs-r'"><FaunaSil :id="SPC[(5 * order.indexOf(id) + 0) % 7]" /></div>
-        <p v-if="typeof liveEg?.protected_areas === 'number'" class="xp-stats"><LiveStat :value="liveEg.protected_areas" :label="t(`áreas protegidas`)" :stale="liveStale" /></p>
+        <p class="xp-stats"><LiveStat :value="Number(liveEg?.protected_areas || 0)" :label="t(`áreas protegidas`)" :stale="liveStale" /></p>
         <p class="xp-lede">{{ t(`Cada área mostra se está registrada, em processo ou só proposta, com a base legal e a fonte. Propostas e recomendações são identificadas como tal e não valem como proteção.`) }}</p>
         <ProtectedAreas />
         <h3 class="display xp-h3">{{ t(`Cadastro nacional (CNUC)`) }}</h3>
         <VoGlassList variant="panel" tag="ul" v-if="uni" class="xp-list" :n="6">
           <li v-for="u in uni.items" :key="u.name"><b>{{ u.name }}</b><span class="mono">{{ u.sphere }} · {{ u.category }} · {{ u.year }} · {{ u.municipalities }}</span></li>
         </VoGlassList>
-        <p v-else class="mono mut" role="status">{{ uniDone ? t(`Dado indisponível no momento. Tente recarregar a página.`) : t(`Carregando…`) }}</p>
+        <p v-else class="mono mut" role="status">{{ resDone ? t(`Dado indisponível no momento. Tente recarregar a página.`) : t(`Carregando…`) }}</p>
         <div class="fs-row" :class="(order.indexOf(id) + 1) % 2 ? 'fs-l' : 'fs-r'"><FaunaSil :id="SPC[(5 * order.indexOf(id) + 1) % 7]" /></div>
-        <p v-if="uni" class="mono xp-src">{{ t(`Fonte`) }}: <a :href="uni.source_url" target="_blank" rel="noopener">{{ uni.source }}</a> · {{ L('Referência fixa do CNUC', 'Fixed CNUC reference') }} · {{ uni.note }}</p>
+        <p v-if="uni" class="mono xp-src">{{ t(`Fonte`) }}: <a :href="uni.source_url" target="_blank" rel="noopener">{{ uni.source }}</a> · {{ uni.note }}</p>
         <p class="xp-note">{{ t(`Lista do cadastro nacional, que pode não incluir áreas ainda não registradas nele.`) }} {{ t(`Segundo Neves et al. (2018), apenas uma pequena área do planalto é protegida pelo Jardim Botânico de Poços de Caldas, com espécies criticamente ameaçadas.`) }} <a href="#xp-bio" class="mono">{{ t(`Ver biodiversidade`) }}</a></p>
         <ContributeBtn kind="noticia" note="Área protegida" :text="t('Sugerir fonte')" sm />
       </template>
@@ -184,7 +183,7 @@
         <ContributeBtn kind="noticia" city="Caldas" note="Estudo sobre água, solo e produção agrícola em Caldas" :text="t('Enviar um estudo ou registro')" sm />
         <h3 id="xp-clima-cop" class="display xp-h3">{{ cl('cop') }}</h3>
         <MoreList tag="ul" class="xp-notes" :n="4"><li v-for="f in CLIMA_COP" :key="f.pt.slice(0, 24)"><span>{{ pl(f) }} <CRefLinks :refs="f.ref" /></span></li></MoreList>
-        <figure class="xp-fig"><img :src="base + 'img/cop31-uganda-pavilion.webp'" width="1000" height="719" loading="lazy" decoding="async" :alt="t('Grupo de pessoas posando com exemplares do livro Digging Holes in Tomorrow diante de uma tela com o cartaz do lançamento, no Pavilhão de Uganda.')" /><figcaption>{{ t('Sessão presencial no Pavilhão de Uganda, COP31, Antalya. Foto fornecida por Tupã Levi.') }}</figcaption></figure>
+        <figure class="xp-fig"><img :src="base + 'img/cop31-uganda-pavilion.webp'" width="1000" height="719" loading="lazy" decoding="async" :alt="t('Grupo de pessoas posando com exemplares do livro Digging Holes in Tomorrow diante de uma tela com o cartaz do lançamento, no Pavilhão de Uganda.')" /><figcaption>{{ t('Sessão presencial no Pavilhão de Uganda, COP31, Turquia.') }}</figcaption></figure>
         <h4 class="display xp-h4">{{ CLIMA_COP_TXT.h[locale] }}</h4>
         <p class="xp-note">{{ CLIMA_COP_TXT.p[locale] }}</p>
         <div class="fs-row" :class="(order.indexOf(id) + 3) % 2 ? 'fs-l' : 'fs-r'"><FaunaSil :id="SPC[(5 * order.indexOf(id) + 3) % 7]" /></div>
@@ -206,7 +205,6 @@
 
 <script setup lang="ts">
 import { BIO_FACTS, BIO_NOTES, BIO_REFS } from '~/content/bio'
-import { dataFreshness } from '~/utils/dataFreshness.mjs'
 import { MUN_BIOTA, MUN_MASSIF, MUN_REFS, MUN_ROWS, munSlug } from '~/content/municipios'
 import { CLIMA_ANNUAL, CLIMA_CALDAS, CLIMA_COP, CLIMA_COP_SESSIONS, CLIMA_COP_TXT, CLIMA_DRY, CLIMA_FACTS, CLIMA_FLOOD, CLIMA_MEAN, CLIMA_NINO, CLIMA_PRATA, CLIMA_REFS, CLIMA_TXT } from '~/content/clima'
 import { PRATA_CONS, PRATA_CONS_NOTES, PRATA_GEO, PRATA_GEO_NOTES, PRATA_HYDRO, PRATA_REFS } from '~/content/prata'
@@ -233,8 +231,6 @@ const procDone = computed(() => procStatus.value === 'success' || procStatus.val
 const subs = computed(() => { const c: Record<string, number> = {}; for (const r of proc.value) for (const x of String(r[2]).split(/[;,]/)) { const k = x.trim(); if (k && k !== 'DADO NÃO CADASTRADO') c[k] = (c[k] || 0) + 1 } const it = Object.entries(c).sort((a, b) => b[1] - a[1]).slice(0, 10); const mx = it[0]?.[1] || 1; return it.map(([name, n]) => ({ name: name.charAt(0) + name.slice(1).toLowerCase(), n, w: Math.max(1.5, (n / mx) * 100) })) })
 const water = computed(() => { const w = proc.value.filter((r) => String(r[2]).includes('ÁGUA MINERAL')); if (!w.length) return null; const phases: Record<string, number> = {}; for (const r of w) phases[r[3]] = (phases[r[3]] || 0) + 1; return { total: w.length, phases } })
 const { t, locale } = useLocale()
-const L = (pt: string, en: string) => locale.value === 'en' ? en : pt
-const now = ref(0)
 const base = useRuntimeConfig().app.baseURL
 const MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
 const popDone = ref(false), resDone = ref(false), uniDone = ref(false), climDone = ref(false)
@@ -251,10 +247,8 @@ const clim = computed(() => {
   return acc.map((a, m) => ({ m, r: a[1] ? a[0] / a[1] : 0 }))
 })
 const maxR = computed(() => Math.max(1, ...(clim.value ?? []).map((x) => x.r)))
-const controller = new AbortController()
-onBeforeUnmount(() => controller.abort())
 onMounted(() => {
-  now.value = Date.now()
+  const controller = new AbortController()
   const load = async (file: string, data: Ref<any>, done: Ref<boolean>) => {
     try { const value = await $fetch(base + 'data/explorar/' + file + '.json', { signal: controller.signal, timeout: 12_000, retry: 0 }); if (!controller.signal.aborted) data.value = value }
     catch { /* the matching panel shows its existing unavailable message */ }
@@ -264,6 +258,7 @@ onMounted(() => {
   void load('reservatorios', res, resDone)
   void load('unidades', uni, uniDone)
   void load('clima', climRaw, climDone)
+  onBeforeUnmount(() => controller.abort())
 })
 </script>
 
