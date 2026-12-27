@@ -1246,7 +1246,6 @@ export const EN: Record<string, string> = {
  "Mapa de captações e sedes municipais": "Map of water intakes and municipal seats",
  "Sede do município": "Municipality seat",
  "Publicar só o que tem fonte.": "Publish only what has a source.",
- "Feito por Tupã Levi e suas ferramentas de tecnologia": "Made by Tupã Levi and their technology tools",
  "Curtir esta cidade": "Like this city",
  "Entrar · Boletim": "Sign in · Bulletin",
  "Buscar": "Search",
