@@ -358,9 +358,12 @@ onMounted(() => {
   window.addEventListener('resize', size)
 })
 onBeforeUnmount(() => window.removeEventListener('resize', size))
-watch(() => props.country.length, () => nextTick(size))
-// o geo (contorno do país e rios) chega depois do primeiro desenho: sem isto o mapa fica só com as marcas
-watch(() => props.geo, () => nextTick(size))
+// o geo chega depois do primeiro paint (fetch do dam-geo.json) e o idioma/camada mudam os rótulos:
+// sem este watch o contorno do país e os rios ficavam de fora até um resize da janela.
+watch(
+  () => [props.geo, props.country.length, props.region.length, locale.value, layer.value],
+  () => nextTick(size),
+)
 </script>
 
 <style scoped>

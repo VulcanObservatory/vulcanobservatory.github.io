@@ -183,7 +183,7 @@ onMounted(() => {
   window.addEventListener('resize', size)
 })
 onBeforeUnmount(() => window.removeEventListener('resize', size))
-watch(() => props.dams.length, () => nextTick(size))
+watch(() => [props.geo, props.dams.length, props.towns.length, locale.value], () => nextTick(size))
 </script>
 
 <style scoped>
