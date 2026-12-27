@@ -291,7 +291,7 @@ const filtered = computed(() => {
 
 const topThree = computed(() => {
   const pick = ['Barragem Serra Azul', 'Forquilha II', 'Bacia do Castanheira']
-  const found = pick.map((n) => urgent.value.find((d) => d.name === n)).filter(Boolean)
+  const found = pick.flatMap((n) => urgent.value.filter((d) => d.name === n))
   return found.length ? found : urgent.value.slice(0, 3)
 })
 const urgentNotes: Record<string, string> = {
