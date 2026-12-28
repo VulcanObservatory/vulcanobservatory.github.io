@@ -12,6 +12,24 @@ Só fontes públicas e permitidas. Para notícias, título e link, sem copiar o 
 
 Rede do Vulcão é o nome atual da rede social do Observatório. A experiência nova segue uma publicação separada e não faz parte deste build estático.
 
+## Aplicativos (Android, iOS, macOS, Windows/Linux)
+
+O site também instala como app. Cada plataforma tem seu próprio repositório e é
+construída só no CI; os binários saem na release **apps** deste repositório, como
+arquivos reais (sem zip).
+
+| Plataforma | Repositório | Arquivos |
+| --- | --- | --- |
+| Android | [vulcan-android](https://github.com/VulcanObservatory/vulcan-android) | `.apk` (instala direto) e `.aab` |
+| iOS | [vulcan-ios](https://github.com/VulcanObservatory/vulcan-ios) | `.ipa` sem assinatura (Xcode ou AltStore) |
+| macOS | [vulcan-macos](https://github.com/VulcanObservatory/vulcan-macos) | `.dmg` e `.app.zip` |
+| Windows / Linux | [vulcan-windows](https://github.com/VulcanObservatory/vulcan-windows) | instalador e portátil `.exe`, `.AppImage`, `.deb` |
+
+Baixar: [release apps](https://github.com/VulcanObservatory/vulcanobservatory.github.io/releases/tag/apps)
+
+Cada push na `main` dispara `.github/workflows/apps.yml`, que pede a reconstrução
+dos quatro repositórios; cada um publica de volta nesta release.
+
 ## Desenvolvimento
 
 ```sh

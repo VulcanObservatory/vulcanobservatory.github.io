@@ -1,0 +1,46 @@
+name: Apps — rebuild on push
+
+# The site repo is the source of truth. Every push to main tells the four app
+# repos to rebuild incrementally, and each one publishes its fresh binaries back
+# into this repo's rolling "apps" release (see each app repo's ci.yml).
+#
+# Needs one secret: APPS_DISPATCH_TOKEN, a token that can read this repo and
+# send repository_dispatch to the four app repos.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: apps-dispatch-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dispatch:
+    name: Notify vulcan-android, vulcan-windows, vulcan-macos, vulcan-ios
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Send repository_dispatch to each platform repo
+        env:
+          GH_TOKEN: ${{ secrets.APPS_DISPATCH_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "APPS_DISPATCH_TOKEN is not set; nothing dispatched." >&2
+            exit 1
+          fi
+          failed=0
+          for repo in vulcan-android vulcan-windows vulcan-macos vulcan-ios; do
+            if gh api -X POST "repos/$OWNER/$repo/dispatches" \
+                 -f event_type=vulcan-master-updated \
+                 -f "client_payload[sha]=$GITHUB_SHA" > /dev/null; then
+              echo "dispatched → $repo"
+            else
+              echo "dispatch failed → $repo" >&2
+              failed=1
+            fi
+          done
+          exit "$failed"
